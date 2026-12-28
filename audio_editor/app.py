@@ -8,6 +8,7 @@ from .editing import extract_range, insert_audio, remove_range
 from .playback import AudioPlayer
 from .processing import automatic_equalization, normalize, reduce_noise
 from .tracks import Track, create_track, mix_tracks
+from .tascam import RecordingSession, TascamPlayer, list_audio_devices
 from .voice_matching import match_voice_to_reference
 from .widgets import Knob
 
@@ -26,6 +27,11 @@ class AudioEditorApp(tk.Tk):
         self.minsize(850, 520)
         self.tracks: list[Track] = []
         self.reference_track: Track | None = None
+        self.output_device: int | None = None
+        self.input_device: int | None = None
+        self.recording_session: RecordingSession | None = None
+        self._output_devices: dict[str, dict] = {}
+        self._input_devices: dict[str, dict] = {}
         self.selected_index: int | None = None
         self.multitrack_var = tk.BooleanVar(value=False)
         self.player = AudioPlayer()
@@ -277,6 +283,32 @@ class AudioEditorApp(tk.Tk):
             command=self._on_ssl_change,
         )
         self.ssl_release_knob.pack(side=tk.LEFT, padx=(10, 0))
+
+        devices_tab = ttk.Frame(notebook, padding=10)
+        notebook.add(devices_tab, text="Périphériques")
+        ttk.Button(
+            devices_tab,
+            text="Actualiser les périphériques",
+            command=self.refresh_devices,
+        ).grid(row=0, column=0, columnspan=2, sticky=tk.W)
+        ttk.Label(devices_tab, text="Sortie :").grid(row=1, column=0, sticky=tk.W, pady=(10, 0))
+        self.output_combo = ttk.Combobox(devices_tab, state="readonly")
+        self.output_combo.grid(row=1, column=1, sticky=tk.EW, pady=(10, 0))
+        self.output_combo.bind("<<ComboboxSelected>>", self._on_output_select)
+        ttk.Label(devices_tab, text="Entrée :").grid(row=2, column=0, sticky=tk.W)
+        self.input_combo = ttk.Combobox(devices_tab, state="readonly")
+        self.input_combo.grid(row=2, column=1, sticky=tk.EW)
+        self.input_combo.bind("<<ComboboxSelected>>", self._on_input_select)
+        self.record_button = ttk.Button(devices_tab, text="Enregistrer", command=self.start_recording)
+        self.record_button.grid(row=3, column=0, sticky=tk.W, pady=(10, 0))
+        self.stop_record_button = ttk.Button(
+            devices_tab,
+            text="Arrêter l’enregistrement",
+            command=self.stop_recording,
+            state=tk.DISABLED,
+        )
+        self.stop_record_button.grid(row=3, column=1, sticky=tk.W, pady=(10, 0))
+        devices_tab.columnconfigure(1, weight=1)
 
         ttk.Label(
             container,
@@ -637,6 +669,95 @@ class AudioEditorApp(tk.Tk):
             self.status_var.set(f"Piste « {selected.name} » exportée vers {path}")
         messagebox.showinfo("Export terminé", path, parent=self)
 
+    @staticmethod
+    def _device_label(device: dict) -> str:
+        return f"{device['index']} : {device['name']} ({device['host_api']})"
+
+    def refresh_devices(self) -> None:
+        try:
+            devices = list_audio_devices()
+        except Exception as error:
+            messagebox.showerror("Périphériques audio", str(error), parent=self)
+            return
+        output_devices = [device for device in devices if device["outputs"] > 0]
+        input_devices = [device for device in devices if device["inputs"] > 0]
+        self._output_devices = {self._device_label(device): device for device in output_devices}
+        self._input_devices = {self._device_label(device): device for device in input_devices}
+        self.output_combo.configure(values=list(self._output_devices))
+        self.input_combo.configure(values=list(self._input_devices))
+        self.status_var.set(f"{len(devices)} périphérique(s) audio détecté(s).")
+
+    def _replace_player(self) -> None:
+        self._cancel_playback_progress()
+        old_player = self.player
+        old_player.stop()
+        old_player.close()
+        if self.output_device is None:
+            self.player = AudioPlayer()
+        else:
+            self.player = TascamPlayer(self.output_device)
+        self.progress_bar.configure(value=0)
+        self.time_var.set("0:00 / 0:00")
+        self._update_buttons()
+
+    def _on_output_select(self, _event: tk.Event) -> None:
+        device = self._output_devices.get(self.output_combo.get())
+        self.output_device = device["index"] if device is not None else None
+        self._replace_player()
+
+    def _on_input_select(self, _event: tk.Event) -> None:
+        device = self._input_devices.get(self.input_combo.get())
+        self.input_device = device["index"] if device is not None else None
+
+    def start_recording(self) -> None:
+        if self.recording_session is not None:
+            return
+        device = self._input_devices.get(self.input_combo.get())
+        if device is None:
+            messagebox.showinfo("Enregistrement", "Sélectionnez une entrée audio.", parent=self)
+            return
+        channels = max(1, min(2, device["inputs"]))
+        try:
+            session = RecordingSession(
+                device=device["index"],
+                sample_rate=44100,
+                channels=channels,
+            )
+            session.start()
+        except Exception as error:
+            messagebox.showerror("Erreur d’enregistrement", str(error), parent=self)
+            return
+        self.recording_session = session
+        self.record_button.configure(state=tk.DISABLED)
+        self.stop_record_button.configure(state=tk.NORMAL)
+        self.status_var.set(f"Enregistrement via {device['name']}…")
+
+    def stop_recording(self) -> None:
+        if self.recording_session is None:
+            return
+        try:
+            audio = self.recording_session.stop()
+        except Exception as error:
+            messagebox.showerror("Erreur d’enregistrement", str(error), parent=self)
+            return
+        self.recording_session = None
+        self.record_button.configure(state=tk.NORMAL)
+        self.stop_record_button.configure(state=tk.DISABLED)
+        if audio is None:
+            self.status_var.set("Enregistrement arrêté.")
+            return
+        track = Track(
+            name=f"Enregistrement {len(self.tracks) + 1}",
+            audio=audio,
+            original_audio=audio,
+        )
+        self._clear_selection()
+        self._reset_playback()
+        self.tracks.append(track)
+        self.selected_index = len(self.tracks) - 1
+        self._refresh_track_tree()
+        self.status_var.set(f"Enregistrement ajouté comme piste « {track.name} ».")
+
     def _apply_ssl_bus(self, audio: AudioData) -> AudioData:
         if not self.ssl_enabled_var.get():
             return audio
@@ -911,6 +1032,9 @@ class AudioEditorApp(tk.Tk):
 
     def destroy(self) -> None:
         self._cancel_playback_progress()
+        if self.recording_session is not None:
+            self.recording_session.stop()
+            self.recording_session = None
         self.player.close()
         super().destroy()
 

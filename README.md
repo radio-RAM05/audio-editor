@@ -1,6 +1,6 @@
 # Audio Editor
 
-Application desktop Python pour retoucher, éditer et écouter des fichiers audio avec Tkinter, NumPy, SciPy, libsndfile, pygame-ce/SDL et lameenc. L’interface est inspirée d’Audacity.
+Application desktop Python pour retoucher, éditer, écouter et enregistrer des fichiers audio avec Tkinter, NumPy, SciPy, libsndfile, pygame-ce/SDL, sounddevice/PortAudio et lameenc. L’interface est inspirée d’Audacity.
 
 ## Fonctions
 
@@ -11,6 +11,8 @@ Application desktop Python pour retoucher, éditer et écouter des fichiers audi
 - Import de plusieurs fichiers audio, sélection de piste, mise en sourdine et suppression de pistes.
 - Pistes mono, stéréo ou multicanal.
 - Lecture audio **Lecture / Pause / Stop**, avec reprise et barre de progression.
+- **Onglet Périphériques audio** pour sélectionner la sortie et l’entrée des cartes Tascam US-1x2, US-2x2, US-1x2HR et US-2x2HR.
+- **Enregistrement** depuis la carte Tascam sélectionnée, ajouté comme nouvelle piste audio.
 - Bouton dédié **Charger la piste de référence…** pour le matching vocal.
 - **Matching vocal** avec réduction de bruit, correspondance de l’enveloppe spectrale, compression de la dynamique et normalisation du niveau.
 - Réduction de bruit par soustraction spectrale sur la piste sélectionnée.
@@ -27,6 +29,8 @@ En mode mono-piste, **Lecture** et **Exporter** portent sur la piste sélectionn
 
 Python 3.10 ou plus récent est requis. Tkinter doit être disponible : il est inclus avec Python sur Windows et macOS. Sous Linux, installez le paquet `python3-tk` de votre distribution si nécessaire. La lecture audio utilise pygame-ce/SDL. Sous Windows, en cas d’erreur WASAPI, l’application essaie automatiquement DirectSound puis WinMM.
 
+Pour utiliser les cartes Tascam, installez les **pilotes Tascam ASIO/WASAPI** correspondant à votre modèle. Sous Windows, le wheel `sounddevice` embarque PortAudio et le support ASIO. Sous Linux, installez également `libportaudio2`.
+
 ```bash
 python -m venv .venv
 . .venv/bin/activate
@@ -39,15 +43,17 @@ Sous Windows, activez l’environnement avec `.venv\Scripts\activate`.
 ## Utilisation
 
 1. Lancez `audio-editor` ou `python -m audio_editor`.
-2. Pour le matching vocal, cliquez sur **Charger la piste de référence…** et choisissez la voix de référence.
-3. Importez la seconde voix avec **Importer un fichier…**, puis sélectionnez cette piste.
-4. Cliquez sur **Matcher la deuxième voix au profil studio**.
-5. Dans l’onglet **Bus SSL**, activez le compresseur et réglez les potentiomètres rotatifs **Seuil**, **Ratio**, **Attack** et **Release**.
-6. Par défaut, seule la piste sélectionnée est affichée. Cochez **Vue multipiste** pour afficher toutes les pistes.
-7. Glissez la souris sur la forme d’onde pour sélectionner une plage audio, puis utilisez **Couper**, **Copier**, **Coller** ou **Supprimer**.
-8. Utilisez **Lecture**, **Pause** et **Stop** pour écouter la piste sélectionnée ou le mix multipiste.
-9. Appliquez **Réduire le bruit**, **Égalisation auto**, **Normaliser** ou **Réinitialiser la piste**.
-10. Utilisez **Muet / Activer** ou **Retirer** pour gérer les pistes, puis **Exporter la piste…** ou **Exporter le mix…** selon le mode actif. Les exports MP3 sont en 256 kbit/s stéréo.
+2. Dans l’onglet **Périphériques**, cliquez sur **Actualiser les périphériques**, puis sélectionnez la carte Tascam en **Sortie** et en **Entrée**.
+3. Cliquez sur **Enregistrer** pour capturer la voix, puis **Arrêter l’enregistrement** pour ajouter la prise comme nouvelle piste.
+4. Pour le matching vocal, cliquez sur **Charger la piste de référence…** et choisissez la voix de référence.
+5. Importez la seconde voix avec **Importer un fichier…**, puis sélectionnez cette piste.
+6. Cliquez sur **Matcher la deuxième voix au profil studio**.
+7. Dans l’onglet **Bus SSL**, activez le compresseur et réglez les potentiomètres rotatifs **Seuil**, **Ratio**, **Attack** et **Release**.
+8. Par défaut, seule la piste sélectionnée est affichée. Cochez **Vue multipiste** pour afficher toutes les pistes.
+9. Glissez la souris sur la forme d’onde pour sélectionner une plage audio, puis utilisez **Couper**, **Copier**, **Coller** ou **Supprimer**.
+10. Utilisez **Lecture**, **Pause** et **Stop** pour écouter la piste sélectionnée ou le mix multipiste.
+11. Appliquez **Réduire le bruit**, **Égalisation auto**, **Normaliser** ou **Réinitialiser la piste**.
+12. Utilisez **Muet / Activer** ou **Retirer** pour gérer les pistes, puis **Exporter la piste…** ou **Exporter le mix…** selon le mode actif. Les exports MP3 sont en 256 kbit/s stéréo.
 
 ## Développement
 
