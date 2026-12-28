@@ -9,6 +9,7 @@ SUPPORTED_EXPORT_FORMATS = {
     ".wav": "WAV",
     ".flac": "FLAC",
     ".ogg": "OGG",
+    ".mp3": "MP3",
 }
 
 
@@ -55,5 +56,7 @@ def save_audio(path: str | Path, audio: AudioData) -> None:
         sf.write(str(path), samples, audio.sample_rate, format="WAV", subtype="PCM_24")
     elif format_name == "FLAC":
         sf.write(str(path), samples, audio.sample_rate, format="FLAC", subtype="PCM_24")
+    elif format_name == "MP3":
+        sf.write(str(path), samples, audio.sample_rate, format="MP3", subtype="MPEG_LAYER_III")
     else:
         sf.write(str(path), samples, audio.sample_rate, format="OGG", subtype="VORBIS")

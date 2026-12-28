@@ -11,7 +11,7 @@ def make_audio() -> AudioData:
     return AudioData(samples=np.column_stack([left, right]), sample_rate=22050)
 
 
-@pytest.mark.parametrize("extension", [".wav", ".flac", ".ogg"])
+@pytest.mark.parametrize("extension", [".wav", ".flac", ".ogg", ".mp3"])
 def test_export_and_reload(tmp_path, extension):
     audio = make_audio()
     path = tmp_path / f"audio{extension}"
@@ -20,12 +20,14 @@ def test_export_and_reload(tmp_path, extension):
     loaded = load_audio(path)
 
     assert loaded.sample_rate == audio.sample_rate
-    assert loaded.samples.shape == audio.samples.shape
+    assert loaded.channels == audio.channels
     assert np.all(np.isfinite(loaded.samples))
-    if extension != ".ogg":
+    assert abs(loaded.duration - audio.duration) < 0.1
+    if extension in {".wav", ".flac"}:
+        assert loaded.samples.shape == audio.samples.shape
         assert np.allclose(loaded.samples, audio.samples, atol=1e-3)
 
 
 def test_export_rejects_unknown_format(tmp_path):
     with pytest.raises(ValueError, match="non pris en charge"):
-        save_audio(tmp_path / "audio.mp3", make_audio())
+        save_audio(tmp_path / "audio.aac", make_audio())

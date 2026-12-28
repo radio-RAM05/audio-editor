@@ -170,6 +170,7 @@ class AudioEditorApp(tk.Tk):
                 ("WAV", "*.wav"),
                 ("FLAC", "*.flac"),
                 ("OGG", "*.ogg"),
+                ("MP3", "*.mp3"),
             ],
         )
         if not path:

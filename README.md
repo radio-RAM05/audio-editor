@@ -8,9 +8,9 @@ Application desktop Python pour retoucher des fichiers audio avec Tkinter, NumPy
 - Égalisation automatique qui corrige la pente spectrale vers un équilibre de type bruit rose.
 - Normalisation de crête à -1 dBFS par défaut.
 - Enchaînement des retouches et restauration de la version originale.
-- Export WAV PCM 24 bits, FLAC PCM 24 bits ou OGG Vorbis.
+- Export WAV PCM 24 bits, FLAC PCM 24 bits, OGG Vorbis ou MP3 (MPEG Layer III).
 
-La lecture prend en charge les formats reconnus par libsndfile, notamment WAV, FLAC, OGG et MP3 selon la version de la bibliothèque.
+La lecture prend en charge les formats reconnus par libsndfile, notamment WAV, FLAC, OGG et MP3.
 
 ## Installation
 
@@ -31,7 +31,7 @@ Sous Windows, activez l’environnement avec `.venv\Scripts\activate`.
 2. Cliquez sur **Ouvrir…** et choisissez un fichier audio.
 3. Appliquez **Réduire le bruit**, **Égalisation auto** et/ou **Normaliser**. Les traitements s’enchaînent sur le résultat courant.
 4. Cliquez sur **Réinitialiser** pour restaurer le fichier original.
-5. Cliquez sur **Exporter…** pour enregistrer le résultat au format WAV, FLAC ou OGG.
+5. Cliquez sur **Exporter…** pour enregistrer le résultat au format WAV, FLAC, OGG ou MP3.
 
 ## Développement
 
