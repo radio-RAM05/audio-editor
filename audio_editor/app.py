@@ -1,113 +1,202 @@
 import tkinter as tk
 from collections.abc import Callable
-from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from .audio import AudioData, load_audio, save_audio
 from .processing import automatic_equalization, normalize, reduce_noise
+from .tracks import Track, create_track, mix_tracks
 
 
 class AudioEditorApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
-        self.title("Audio Editor")
-        self.geometry("720x430")
-        self.minsize(620, 380)
-        self.original_audio: AudioData | None = None
-        self.audio: AudioData | None = None
-        self.source_path: Path | None = None
-        self.status_var = tk.StringVar(value="Ouvrez un fichier audio pour commencer.")
+        self.title("Audio Editor — Multitrack")
+        self.geometry("1100x650")
+        self.minsize(850, 500)
+        self.tracks: list[Track] = []
+        self.selected_index: int | None = None
+        self._updating_tree = False
+        self.status_var = tk.StringVar(value="Importez un ou plusieurs fichiers audio pour commencer.")
         self._build_widgets()
+        self._update_buttons()
+        self.draw_waveforms()
+
+    @property
+    def selected_track(self) -> Track | None:
+        if self.selected_index is None or self.selected_index >= len(self.tracks):
+            return None
+        return self.tracks[self.selected_index]
 
     def _build_widgets(self) -> None:
-        container = ttk.Frame(self, padding=20)
+        container = ttk.Frame(self, padding=10)
         container.pack(fill=tk.BOTH, expand=True)
 
-        ttk.Label(container, text="Audio Editor", font=("TkDefaultFont", 18, "bold")).pack(anchor=tk.W)
-        ttk.Label(
-            container,
-            text="Ouvrez un fichier, appliquez les retouches souhaitées, puis exportez le résultat.",
-        ).pack(anchor=tk.W, pady=(8, 16))
-
-        self.file_label = ttk.Label(container, text="Aucun fichier chargé", wraplength=660)
-        self.file_label.pack(anchor=tk.W, fill=tk.X)
-        self.info_label = ttk.Label(container, text="", wraplength=660)
-        self.info_label.pack(anchor=tk.W, pady=(10, 18))
-
-        actions = ttk.Frame(container)
-        actions.pack(fill=tk.X, pady=(0, 16))
-        ttk.Button(actions, text="Ouvrir…", command=self.open_file).pack(side=tk.LEFT)
+        header = ttk.Frame(container)
+        header.pack(fill=tk.X, pady=(0, 10))
+        ttk.Label(header, text="Audio Editor", font=("TkDefaultFont", 18, "bold")).pack(side=tk.LEFT)
         self.export_button = ttk.Button(
-            actions,
-            text="Exporter…",
+            header,
+            text="Exporter le mix…",
             command=self.export_audio,
             state=tk.DISABLED,
         )
-        self.export_button.pack(side=tk.LEFT, padx=(8, 0))
-        self.reset_button = ttk.Button(
-            actions,
-            text="Réinitialiser",
-            command=self.reset_audio,
+        self.export_button.pack(side=tk.RIGHT)
+
+        toolbar = ttk.Frame(container)
+        toolbar.pack(fill=tk.X, pady=(0, 10))
+        ttk.Button(toolbar, text="Importer un fichier…", command=self.import_file).pack(side=tk.LEFT)
+        ttk.Label(
+            toolbar,
+            text="  Ajoutez plusieurs fichiers pour créer un projet mono ou multipiste.",
+        ).pack(side=tk.LEFT, padx=(10, 0))
+
+        main = ttk.Frame(container)
+        main.pack(fill=tk.BOTH, expand=True)
+
+        left = ttk.Frame(main, width=320)
+        left.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 8))
+        left.pack_propagate(False)
+        ttk.Label(left, text="Pistes").pack(anchor=tk.W, pady=(0, 6))
+
+        tree_container = ttk.Frame(left)
+        tree_container.pack(fill=tk.BOTH, expand=True)
+        self.track_tree = ttk.Treeview(
+            tree_container,
+            columns=("info", "state"),
+            show="tree headings",
+            selectmode="browse",
+        )
+        self.track_tree.heading("#0", text="Piste")
+        self.track_tree.heading("info", text="Format / durée")
+        self.track_tree.heading("state", text="État")
+        self.track_tree.column("#0", width=140)
+        self.track_tree.column("info", width=110)
+        self.track_tree.column("state", width=70, anchor=tk.CENTER)
+        tree_scrollbar = ttk.Scrollbar(tree_container, orient=tk.VERTICAL, command=self.track_tree.yview)
+        self.track_tree.configure(yscrollcommand=tree_scrollbar.set)
+        self.track_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        tree_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self.track_tree.bind("<<TreeviewSelect>>", self._on_track_select)
+
+        track_actions = ttk.Frame(left)
+        track_actions.pack(fill=tk.X, pady=(6, 0))
+        self.remove_button = ttk.Button(
+            track_actions,
+            text="Retirer",
+            command=self.remove_track,
             state=tk.DISABLED,
         )
-        self.reset_button.pack(side=tk.LEFT, padx=(8, 0))
+        self.remove_button.pack(side=tk.LEFT)
+        self.mute_button = ttk.Button(
+            track_actions,
+            text="Muet / Activer",
+            command=self.toggle_mute,
+            state=tk.DISABLED,
+        )
+        self.mute_button.pack(side=tk.LEFT, padx=(6, 0))
 
-        processing_frame = ttk.LabelFrame(container, text="Retouche", padding=12)
-        processing_frame.pack(fill=tk.X)
+        right = ttk.Frame(main)
+        right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.wave_canvas = tk.Canvas(right, background="#1e1e1e", highlightthickness=0)
+        wave_scrollbar = ttk.Scrollbar(right, orient=tk.VERTICAL, command=self.wave_canvas.yview)
+        self.wave_canvas.configure(yscrollcommand=wave_scrollbar.set)
+        self.wave_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        wave_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self.wave_canvas.bind("<Configure>", lambda _event: self.draw_waveforms())
+
+        processing = ttk.LabelFrame(container, text="Retouche de la piste sélectionnée", padding=10)
+        processing.pack(fill=tk.X, pady=(10, 0))
         self.noise_button = ttk.Button(
-            processing_frame,
+            processing,
             text="Réduire le bruit",
             command=self.reduce_noise,
             state=tk.DISABLED,
         )
         self.noise_button.pack(side=tk.LEFT)
         self.equalization_button = ttk.Button(
-            processing_frame,
+            processing,
             text="Égalisation auto",
             command=self.equalize_automatically,
             state=tk.DISABLED,
         )
         self.equalization_button.pack(side=tk.LEFT, padx=(8, 0))
         self.normalize_button = ttk.Button(
-            processing_frame,
+            processing,
             text="Normaliser",
             command=self.normalize_audio,
             state=tk.DISABLED,
         )
         self.normalize_button.pack(side=tk.LEFT, padx=(8, 0))
+        self.reset_button = ttk.Button(
+            processing,
+            text="Réinitialiser la piste",
+            command=self.reset_audio,
+            state=tk.DISABLED,
+        )
+        self.reset_button.pack(side=tk.LEFT, padx=(8, 0))
 
         ttk.Label(
             container,
             textvariable=self.status_var,
-            wraplength=660,
-        ).pack(anchor=tk.W, pady=(18, 0))
+            wraplength=1000,
+        ).pack(anchor=tk.W, pady=(10, 0))
 
-    def _set_processing_state(self, state: str) -> None:
+    def _update_buttons(self) -> None:
+        state = tk.NORMAL if self.selected_track is not None else tk.DISABLED
         for button in (
-            self.export_button,
-            self.reset_button,
+            self.remove_button,
+            self.mute_button,
             self.noise_button,
             self.equalization_button,
             self.normalize_button,
+            self.reset_button,
         ):
             button.configure(state=state)
+        has_active_tracks = any(not track.muted for track in self.tracks)
+        self.export_button.configure(state=tk.NORMAL if has_active_tracks else tk.DISABLED)
 
-    def _update_info(self) -> None:
-        if self.audio is None:
-            self.info_label.configure(text="")
+    def _refresh_track_tree(self) -> None:
+        self._updating_tree = True
+        try:
+            children = self.track_tree.get_children()
+            if children:
+                self.track_tree.delete(*children)
+            for index, track in enumerate(self.tracks):
+                info = f"{track.channel_label} · {track.audio.duration:.1f} s"
+                state = "Muet" if track.muted else "Actif"
+                self.track_tree.insert(
+                    "",
+                    tk.END,
+                    iid=str(index),
+                    text=track.name,
+                    values=(info, state),
+                )
+            if self.tracks:
+                if self.selected_index is None:
+                    self.selected_index = 0
+                self.selected_index = min(self.selected_index, len(self.tracks) - 1)
+                iid = str(self.selected_index)
+                self.track_tree.selection_set(iid)
+                self.track_tree.focus(iid)
+            else:
+                self.selected_index = None
+        finally:
+            self._updating_tree = False
+        self._update_buttons()
+        self.draw_waveforms()
+
+    def _on_track_select(self, _event: tk.Event) -> None:
+        if self._updating_tree:
             return
-        self.info_label.configure(
-            text=(
-                f"Fréquence : {self.audio.sample_rate} Hz\n"
-                f"Canaux : {self.audio.channels}\n"
-                f"Durée : {self.audio.duration:.2f} s"
-            )
-        )
+        selection = self.track_tree.selection()
+        self.selected_index = int(selection[0]) if selection else None
+        self._update_buttons()
+        self.draw_waveforms()
 
-    def open_file(self) -> None:
+    def import_file(self) -> None:
         path = filedialog.askopenfilename(
             parent=self,
-            title="Ouvrir un fichier audio",
+            title="Importer un fichier audio comme nouvelle piste",
             filetypes=[
                 ("Fichiers audio", "*.wav *.flac *.ogg *.mp3"),
                 ("Tous les fichiers", "*.*"),
@@ -118,30 +207,51 @@ class AudioEditorApp(tk.Tk):
         try:
             audio = load_audio(path)
         except Exception as error:
-            messagebox.showerror("Erreur d’ouverture", str(error), parent=self)
+            messagebox.showerror("Erreur d’import", str(error), parent=self)
             return
-        self.original_audio = audio
-        self.audio = audio
-        self.source_path = Path(path)
-        self.file_label.configure(text=str(self.source_path))
-        self._update_info()
-        self._set_processing_state(tk.NORMAL)
-        self.status_var.set("Fichier chargé. Choisissez une retouche.")
+        track = create_track(path, audio)
+        self.tracks.append(track)
+        self.selected_index = len(self.tracks) - 1
+        self._refresh_track_tree()
+        self.status_var.set(f"Piste « {track.name} » importée.")
+
+    def remove_track(self) -> None:
+        track = self.selected_track
+        if track is None or self.selected_index is None:
+            return
+        index = self.selected_index
+        removed = self.tracks.pop(index)
+        if not self.tracks:
+            self.selected_index = None
+        else:
+            self.selected_index = min(index, len(self.tracks) - 1)
+        self._refresh_track_tree()
+        self.status_var.set(f"Piste « {removed.name} » retirée.")
+
+    def toggle_mute(self) -> None:
+        track = self.selected_track
+        if track is None:
+            return
+        track.muted = not track.muted
+        self._refresh_track_tree()
+        state = "mis en sourdine" if track.muted else "reactivé"
+        self.status_var.set(f"Piste « {track.name} » {state}.")
 
     def _apply_processing(self, operation: Callable[[AudioData], AudioData]) -> None:
-        if self.audio is None:
+        track = self.selected_track
+        if track is None:
             return
-        self.status_var.set("Traitement en cours…")
+        self.status_var.set(f"Traitement de « {track.name} »…")
         self.update_idletasks()
         try:
-            processed = operation(self.audio)
+            processed = operation(track.audio)
         except Exception as error:
             self.status_var.set("Échec du traitement.")
             messagebox.showerror("Erreur de traitement", str(error), parent=self)
             return
-        self.audio = processed
-        self._update_info()
-        self.status_var.set("Retouche appliquée. Vous pouvez enchaîner les traitements.")
+        track.audio = processed
+        self._refresh_track_tree()
+        self.status_var.set(f"Retouche appliquée à « {track.name} ».")
 
     def reduce_noise(self) -> None:
         self._apply_processing(reduce_noise)
@@ -153,18 +263,21 @@ class AudioEditorApp(tk.Tk):
         self._apply_processing(normalize)
 
     def reset_audio(self) -> None:
-        if self.original_audio is None:
+        track = self.selected_track
+        if track is None:
             return
-        self.audio = self.original_audio
-        self._update_info()
-        self.status_var.set("Version originale restaurée.")
+        track.audio = track.original_audio
+        self._refresh_track_tree()
+        self.status_var.set(f"Piste « {track.name} » réinitialisée.")
 
     def export_audio(self) -> None:
-        if self.audio is None:
+        active_count = sum(not track.muted for track in self.tracks)
+        if active_count == 0:
+            messagebox.showinfo("Export impossible", "Aucune piste active.", parent=self)
             return
         path = filedialog.asksaveasfilename(
             parent=self,
-            title="Exporter l’audio retravaillé",
+            title="Exporter le mixage des pistes",
             defaultextension=".wav",
             filetypes=[
                 ("WAV", "*.wav"),
@@ -176,12 +289,110 @@ class AudioEditorApp(tk.Tk):
         if not path:
             return
         try:
-            save_audio(path, self.audio)
+            mixed = mix_tracks(self.tracks)
+            save_audio(path, mixed)
         except Exception as error:
             messagebox.showerror("Erreur d’export", str(error), parent=self)
             return
-        self.status_var.set(f"Audio exporté vers {path}")
+        self.status_var.set(f"Mix de {active_count} piste(s) exporté vers {path}")
         messagebox.showinfo("Export terminé", path, parent=self)
+
+    @staticmethod
+    def _time_step(duration: float) -> float:
+        for step in (0.01, 0.05, 0.1, 0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600, 1200):
+            if duration / step <= 12:
+                return step
+        return 1200
+
+    def _draw_ruler(self, width: int, height: int, duration: float, total_height: int) -> None:
+        self.wave_canvas.create_rectangle(0, 0, width, height, fill="#1e1e1e", outline="")
+        if duration <= 0:
+            return
+        step = self._time_step(duration)
+        tick = 0.0
+        while tick <= duration + step * 0.001:
+            x = 10 + (tick / duration) * (width - 20)
+            self.wave_canvas.create_line(x, height, x, total_height, fill="#3a3a3a")
+            self.wave_canvas.create_text(x + 3, 6, text=f"{tick:g} s", anchor=tk.NW, fill="#dddddd")
+            tick += step
+
+    def _draw_waveform(
+        self,
+        samples,
+        x: int,
+        center_y: float,
+        amplitude: float,
+        color: str,
+        width: int,
+    ) -> None:
+        if samples.size == 0 or width <= 0:
+            return
+        top_points = []
+        bottom_points = []
+        frame_count = samples.shape[0]
+        for pixel in range(width):
+            start = int(pixel * frame_count / width)
+            end = min(max(start + 1, int((pixel + 1) * frame_count / width)), frame_count)
+            segment = samples[start:end]
+            if segment.size == 0:
+                continue
+            minimum = max(-1.0, float(segment.min()))
+            maximum = min(1.0, float(segment.max()))
+            top_points.append((x + pixel, center_y - maximum * amplitude))
+            bottom_points.append((x + pixel, center_y - minimum * amplitude))
+        if not top_points:
+            return
+        polygon = top_points + list(reversed(bottom_points))
+        self.wave_canvas.create_polygon(polygon, fill=color, outline="")
+
+    def draw_waveforms(self) -> None:
+        canvas = self.wave_canvas
+        canvas.delete("all")
+        width = max(canvas.winfo_width(), 200)
+        if not self.tracks:
+            canvas.create_text(
+                width / 2,
+                120,
+                text="Importez un ou plusieurs fichiers audio.",
+                fill="#dddddd",
+            )
+            canvas.configure(scrollregion=(0, 0, width, 240))
+            return
+        ruler_height = 36
+        row_heights = [90 if track.audio.channels == 1 else 140 for track in self.tracks]
+        total_height = ruler_height + sum(row_heights) + 20
+        canvas.configure(scrollregion=(0, 0, width, total_height))
+        duration = max(track.audio.duration for track in self.tracks)
+        self._draw_ruler(width, ruler_height, duration, total_height)
+        y = ruler_height + 10
+        for index, (track, row_height) in enumerate(zip(self.tracks, row_heights)):
+            selected = index == self.selected_index
+            background = "#2b3a4a" if selected else "#252525"
+            canvas.create_rectangle(0, y, width, y + row_height, fill=background, outline="")
+            if track.muted:
+                color = "#777777"
+            elif selected:
+                color = "#65b5ff"
+            else:
+                color = "#4f9dd9"
+            label = track.name + (" [Muet]" if track.muted else "")
+            canvas.create_text(10, y + 6, text=label, anchor=tk.NW, fill="#eeeeee")
+            if track.audio.channels == 1:
+                centers = [y + row_height * 0.65]
+                amplitudes = [row_height * 0.25]
+            else:
+                centers = [y + row_height * 0.45, y + row_height * 0.78]
+                amplitudes = [row_height * 0.18, row_height * 0.18]
+            for channel_index, center in enumerate(centers):
+                if track.audio.channels > channel_index:
+                    channel = track.audio.samples[:, channel_index]
+                else:
+                    channel = track.audio.samples[:, 0]
+                canvas.create_line(10, center, width - 10, center, fill="#444444")
+                self._draw_waveform(channel, 10, center, amplitudes[channel_index], color, width - 20)
+            if selected:
+                canvas.create_rectangle(0, y, width, y + row_height, outline="#65b5ff", width=2)
+            y += row_height
 
 
 def main() -> None:
