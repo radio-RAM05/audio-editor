@@ -4,6 +4,7 @@ Application desktop Python pour retoucher, éditer, écouter et enregistrer des 
 
 ## Fonctions
 
+- Interface sombre inspirée d’**Audacity 4.0** : menu supérieur, onglets Accueil/Projet, transport, panneau Pistes, timeline et échelle de volume verticale.
 - Affichage **mono-piste par défaut**, avec option **Vue multipiste**.
 - Liste des pistes, formes d’onde et timeline.
 - Sélection d’une plage audio en glissant la souris sur la forme d’onde.

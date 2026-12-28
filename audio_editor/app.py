@@ -19,10 +19,19 @@ def format_time(seconds: float) -> str:
     return f"{minutes}:{remaining:02d}"
 
 
+def format_timecode(seconds: float) -> str:
+    hours = int(seconds // 3600)
+    minutes = int((seconds % 3600) // 60)
+    remaining = seconds % 60
+    return f"{hours:02d}h{minutes:02d}m{remaining:05.2f}s"
+
+
 class AudioEditorApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
-        self.title("Audio Editor — Multitrack")
+        self._configure_style()
+        self._build_menu()
+        self.title("Audio Editor — Audacity 4.0")
         self.geometry("1100x700")
         self.minsize(850, 520)
         self.tracks: list[Track] = []
@@ -38,7 +47,8 @@ class AudioEditorApp(tk.Tk):
         self._updating_tree = False
         self._playback_after_id: str | None = None
         self.status_var = tk.StringVar(value="Importez un ou plusieurs fichiers audio pour commencer.")
-        self.time_var = tk.StringVar(value="0:00 / 0:00")
+        self.time_var = tk.StringVar(value="00h00m00.00s")
+        self.duration_var = tk.StringVar(value="00h00m00.00s")
         self.audio_clipboard: AudioData | None = None
         self.selection_start_frame: int | None = None
         self.selection_end_frame: int | None = None
@@ -58,9 +68,107 @@ class AudioEditorApp(tk.Tk):
             return None
         return self.tracks[self.selected_index]
 
+    def _configure_style(self) -> None:
+        style = ttk.Style(self)
+        if "clam" in style.theme_names():
+            style.theme_use("clam")
+        style.configure("TFrame", background="#2b2b2b")
+        style.configure("TLabel", background="#2b2b2b", foreground="#e6e6e6")
+        style.configure("TButton", background="#3a3a3a", foreground="#e6e6e6", bordercolor="#555555")
+        style.map("TButton", background=[("active", "#4a4a4a")], foreground=[("disabled", "#888888")])
+        style.configure("TCheckbutton", background="#2b2b2b", foreground="#e6e6e6")
+        style.configure("TLabelFrame", background="#2b2b2b", bordercolor="#555555")
+        style.configure("TLabelFrame.Label", background="#2b2b2b", foreground="#e6e6e6")
+        style.configure("Treeview", background="#333333", fieldbackground="#333333", foreground="#e6e6e6", rowheight=28)
+        style.configure("Treeview.Heading", background="#3a3a3a", foreground="#e6e6e6")
+        style.configure("TNotebook", background="#2b2b2b", bordercolor="#555555")
+        style.configure("TNotebook.Tab", background="#3a3a3a", foreground="#e6e6e6")
+        style.map("TNotebook.Tab", background=[("selected", "#4a90d9")], foreground=[("selected", "#ffffff")])
+        style.configure("TCombobox", fieldbackground="#333333", foreground="#e6e6e6", background="#3a3a3a")
+        style.configure("TProgressbar", background="#4a90d9", troughcolor="#1e1e1e")
+        self.configure(background="#2b2b2b")
+
+    def _build_menu(self) -> None:
+        menu_bar = tk.Menu(
+            self,
+            bg="#2d2d2d",
+            fg="#e6e6e6",
+            activebackground="#4a4a4a",
+            activeforeground="#ffffff",
+            borderwidth=0,
+        )
+
+        def make_menu():
+            return tk.Menu(
+                menu_bar,
+                tearoff=0,
+                bg="#2d2d2d",
+                fg="#e6e6e6",
+                activebackground="#4a4a4a",
+                activeforeground="#ffffff",
+            )
+
+        file_menu = make_menu()
+        file_menu.add_command(label="Importer un fichier…", command=self.import_file)
+        file_menu.add_command(label="Charger la piste de référence…", command=self.load_reference)
+        file_menu.add_separator()
+        file_menu.add_command(label="Exporter…", command=self.export_audio)
+        menu_bar.add_cascade(label="Fichier", menu=file_menu)
+
+        edit_menu = make_menu()
+        edit_menu.add_command(label="Couper", command=self.cut_selection)
+        edit_menu.add_command(label="Copier", command=self.copy_selection)
+        edit_menu.add_command(label="Coller", command=self.paste_audio)
+        edit_menu.add_command(label="Supprimer", command=self.delete_selection)
+        menu_bar.add_cascade(label="Édition", menu=edit_menu)
+
+        selection_menu = make_menu()
+        selection_menu.add_command(label="Sélectionner toute la piste", state=tk.DISABLED)
+        menu_bar.add_cascade(label="Sélectionner", menu=selection_menu)
+
+        display_menu = make_menu()
+        display_menu.add_command(
+            label="Vue mono-piste",
+            command=lambda: (self.multitrack_var.set(False), self._on_mode_change()),
+        )
+        display_menu.add_command(
+            label="Vue multipiste",
+            command=lambda: (self.multitrack_var.set(True), self._on_mode_change()),
+        )
+        menu_bar.add_cascade(label="Affichage", menu=display_menu)
+
+        record_menu = make_menu()
+        record_menu.add_command(label="Enregistrer", command=self.start_recording)
+        record_menu.add_command(label="Arrêter l’enregistrement", command=self.stop_recording)
+        menu_bar.add_cascade(label="Enregistrer", menu=record_menu)
+
+        tracks_menu = make_menu()
+        tracks_menu.add_command(label="Ajouter une piste", command=self.import_file)
+        tracks_menu.add_command(label="Retirer la piste", command=self.remove_track)
+        tracks_menu.add_command(label="Muet / Activer", command=self.toggle_mute)
+        menu_bar.add_cascade(label="Pistes", menu=tracks_menu)
+
+        for label in ("Générer", "Effet", "Analyser", "Outils"):
+            menu = make_menu()
+            menu.add_command(label="Bientôt disponible", state=tk.DISABLED)
+            menu_bar.add_cascade(label=label, menu=menu)
+
+        help_menu = make_menu()
+        help_menu.add_command(
+            label="À propos",
+            command=lambda: messagebox.showinfo("À propos", "Audio Editor — interface inspirée d’Audacity 4.0", parent=self),
+        )
+        menu_bar.add_cascade(label="Aide", menu=help_menu)
+        self.config(menu=menu_bar)
+
     def _build_widgets(self) -> None:
         container = ttk.Frame(self, padding=10)
         container.pack(fill=tk.BOTH, expand=True)
+
+        tabs = ttk.Frame(container)
+        tabs.pack(fill=tk.X, pady=(0, 6))
+        ttk.Label(tabs, text="Accueil").pack(side=tk.LEFT, padx=(0, 16))
+        ttk.Label(tabs, text="Projet", font=("TkDefaultFont", 10, "bold")).pack(side=tk.LEFT)
 
         header = ttk.Frame(container)
         header.pack(fill=tk.X, pady=(0, 10))
@@ -83,6 +191,34 @@ class AudioEditorApp(tk.Tk):
             command=self._on_mode_change,
         ).pack(side=tk.LEFT, padx=(10, 0))
 
+        transport = ttk.Frame(container)
+        transport.pack(fill=tk.X, pady=(6, 0))
+        self.play_button = ttk.Button(
+            transport,
+            text="▶ Lecture",
+            command=self.play_audio,
+            state=tk.DISABLED,
+        )
+        self.play_button.pack(side=tk.LEFT)
+        self.pause_button = ttk.Button(
+            transport,
+            text="⏸ Pause",
+            command=self.pause_audio,
+            state=tk.DISABLED,
+        )
+        self.pause_button.pack(side=tk.LEFT, padx=(6, 0))
+        self.stop_button = ttk.Button(
+            transport,
+            text="■ Stop",
+            command=self.stop_audio,
+            state=tk.DISABLED,
+        )
+        self.stop_button.pack(side=tk.LEFT, padx=(6, 0))
+        ttk.Button(transport, text="● Enregistrer", command=self.start_recording).pack(side=tk.LEFT, padx=(6, 0))
+        ttk.Label(transport, textvariable=self.time_var, font=("TkDefaultFont", 14, "bold")).pack(side=tk.LEFT, padx=12)
+        self.progress_bar = ttk.Progressbar(transport, maximum=1, mode="determinate")
+        self.progress_bar.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=10)
+
         main = ttk.Frame(container)
         main.pack(fill=tk.BOTH, expand=True)
 
@@ -90,6 +226,7 @@ class AudioEditorApp(tk.Tk):
         left.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 8))
         left.pack_propagate(False)
         ttk.Label(left, text="Pistes").pack(anchor=tk.W, pady=(0, 6))
+        ttk.Button(left, text="+ Ajouter une piste…", command=self.import_file).pack(fill=tk.X, pady=(0, 6))
 
         tree_container = ttk.Frame(left)
         tree_container.pack(fill=tk.BOTH, expand=True)
@@ -140,33 +277,6 @@ class AudioEditorApp(tk.Tk):
         self.wave_canvas.bind("<B1-Motion>", self._on_canvas_drag)
         self.wave_canvas.bind("<ButtonRelease-1>", self._on_canvas_release)
 
-        transport = ttk.Frame(container)
-        transport.pack(fill=tk.X, pady=(10, 0))
-        self.play_button = ttk.Button(
-            transport,
-            text="Lecture",
-            command=self.play_audio,
-            state=tk.DISABLED,
-        )
-        self.play_button.pack(side=tk.LEFT)
-        self.pause_button = ttk.Button(
-            transport,
-            text="Pause",
-            command=self.pause_audio,
-            state=tk.DISABLED,
-        )
-        self.pause_button.pack(side=tk.LEFT, padx=(6, 0))
-        self.stop_button = ttk.Button(
-            transport,
-            text="Stop",
-            command=self.stop_audio,
-            state=tk.DISABLED,
-        )
-        self.stop_button.pack(side=tk.LEFT, padx=(6, 0))
-        self.progress_bar = ttk.Progressbar(transport, maximum=1, mode="determinate")
-        self.progress_bar.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=10)
-        ttk.Label(transport, textvariable=self.time_var).pack(side=tk.RIGHT)
-
         notebook = ttk.Notebook(container)
         notebook.pack(fill=tk.X, pady=(10, 0))
 
@@ -197,7 +307,6 @@ class AudioEditorApp(tk.Tk):
         self.paste_button.pack(side=tk.LEFT, padx=(8, 0))
         self.delete_button = ttk.Button(edit_tab, text="Supprimer", command=self.delete_selection, state=tk.DISABLED)
         self.delete_button.pack(side=tk.LEFT, padx=(8, 0))
-        ttk.Label(edit_tab, textvariable=self.selection_var).pack(anchor=tk.W, pady=(6, 0))
 
         processing_tab = ttk.Frame(notebook, padding=10)
         notebook.add(processing_tab, text="Retouche")
@@ -310,11 +419,13 @@ class AudioEditorApp(tk.Tk):
         self.stop_record_button.grid(row=3, column=1, sticky=tk.W, pady=(10, 0))
         devices_tab.columnconfigure(1, weight=1)
 
-        ttk.Label(
-            container,
-            textvariable=self.status_var,
-            wraplength=1000,
-        ).pack(anchor=tk.W, pady=(10, 0))
+        bottom = ttk.Frame(container)
+        bottom.pack(fill=tk.X, pady=(6, 0))
+        ttk.Label(bottom, text="Sélection").pack(side=tk.LEFT)
+        ttk.Label(bottom, textvariable=self.selection_var).pack(side=tk.LEFT, padx=8)
+        ttk.Label(bottom, text="Durée").pack(side=tk.LEFT, padx=(20, 0))
+        ttk.Label(bottom, textvariable=self.duration_var).pack(side=tk.LEFT)
+        ttk.Label(bottom, textvariable=self.status_var, wraplength=500).pack(side=tk.RIGHT)
 
     def _update_buttons(self) -> None:
         state = tk.NORMAL if self.selected_track is not None else tk.DISABLED
@@ -372,6 +483,10 @@ class AudioEditorApp(tk.Tk):
                 self.selected_index = None
         finally:
             self._updating_tree = False
+        if self.tracks:
+            self.duration_var.set(format_timecode(max(track.audio.duration for track in self.tracks)))
+        else:
+            self.duration_var.set(format_timecode(0))
         self._update_buttons()
         self.draw_waveforms()
 
@@ -395,7 +510,7 @@ class AudioEditorApp(tk.Tk):
         self._cancel_playback_progress()
         self.player.stop()
         self.progress_bar.configure(value=0)
-        self.time_var.set("0:00 / 0:00")
+        self.time_var.set("00h00m00.00s")
         self._update_buttons()
 
     def import_file(self) -> None:
@@ -515,7 +630,7 @@ class AudioEditorApp(tk.Tk):
         start, end = selection
         sample_rate = track.audio.sample_rate
         self.selection_var.set(
-            f"Sélection : {start / sample_rate:.2f} s → {end / sample_rate:.2f} s "
+            f"{format_timecode(start / sample_rate)} → {format_timecode(end / sample_rate)} "
             f"({(end - start) / sample_rate:.2f} s)"
         )
 
@@ -697,7 +812,7 @@ class AudioEditorApp(tk.Tk):
         else:
             self.player = TascamPlayer(self.output_device)
         self.progress_bar.configure(value=0)
-        self.time_var.set("0:00 / 0:00")
+        self.time_var.set("00h00m00.00s")
         self._update_buttons()
 
     def _on_output_select(self, _event: tk.Event) -> None:
@@ -828,7 +943,7 @@ class AudioEditorApp(tk.Tk):
         duration = self.player.duration
         position = self.player.position
         self.progress_bar.configure(maximum=max(duration, 0.001), value=min(position, duration))
-        self.time_var.set(f"{format_time(position)} / {format_time(duration)}")
+        self.time_var.set(format_timecode(position))
 
     def _update_playback_progress(self) -> None:
         self._playback_after_id = None
@@ -983,22 +1098,23 @@ class AudioEditorApp(tk.Tk):
             canvas.create_text(width / 2, 120, text=message, fill="#dddddd")
             canvas.configure(scrollregion=(0, 0, width, 240))
             return
+        timeline_width = max(200, width - 60)
         ruler_height = 36
         row_heights = [90 if track.audio.channels == 1 else 140 for _, track in indexed_tracks]
         total_height = ruler_height + sum(row_heights) + 20
         canvas.configure(scrollregion=(0, 0, width, total_height))
         duration = max(track.audio.duration for _, track in indexed_tracks)
         self._timeline_x_start = 10.0
-        self._timeline_x_end = float(width - 10)
+        self._timeline_x_end = float(timeline_width - 10)
         self._timeline_duration = duration
-        self._draw_ruler(width, ruler_height, duration, total_height)
+        self._draw_ruler(timeline_width, ruler_height, duration, total_height)
         selection = self._selection_range()
         y = ruler_height + 10
         for (actual_index, track), row_height in zip(indexed_tracks, row_heights):
             self._track_rows.append((actual_index, y, y + row_height))
             selected = actual_index == self.selected_index
             background = "#2b3a4a" if selected else "#252525"
-            canvas.create_rectangle(0, y, width, y + row_height, fill=background, outline="")
+            canvas.create_rectangle(0, y, timeline_width, y + row_height, fill=background, outline="")
             if selected and selection is not None:
                 start_frame, end_frame = selection
                 x_start = self._time_to_x(start_frame / track.audio.sample_rate)
@@ -1018,7 +1134,7 @@ class AudioEditorApp(tk.Tk):
             else:
                 centers = [y + row_height * 0.45, y + row_height * 0.78]
                 amplitudes = [row_height * 0.18, row_height * 0.18]
-            track_width = max(1, int((width - 20) * (track.audio.duration / duration))) if duration > 0 else width - 20
+            track_width = max(1, int((timeline_width - 20) * (track.audio.duration / duration))) if duration > 0 else timeline_width - 20
             for channel_index, center in enumerate(centers):
                 if track.audio.channels > channel_index:
                     channel = track.audio.samples[:, channel_index]
@@ -1027,8 +1143,14 @@ class AudioEditorApp(tk.Tk):
                 canvas.create_line(10, center, 10 + track_width, center, fill="#444444")
                 self._draw_waveform(channel, 10, center, amplitudes[channel_index], color, track_width)
             if selected:
-                canvas.create_rectangle(0, y, width, y + row_height, outline="#65b5ff", width=2)
+                canvas.create_rectangle(0, y, timeline_width, y + row_height, outline="#65b5ff", width=2)
             y += row_height
+        volume_x = timeline_width + 10
+        canvas.create_rectangle(volume_x, 0, width, total_height, fill="#1e1e1e", outline="")
+        for db in range(0, -37, -2):
+            scale_y = 40 + (abs(db) / 36) * (total_height - 60)
+            canvas.create_line(volume_x, scale_y, width - 10, scale_y, fill="#3a3a3a")
+            canvas.create_text(volume_x + 4, scale_y - 6, text=str(db), anchor=tk.NW, fill="#dddddd")
 
     def destroy(self) -> None:
         self._cancel_playback_progress()
