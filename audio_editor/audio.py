@@ -57,8 +57,12 @@ def save_audio(path: str | Path, audio: AudioData) -> None:
     elif format_name == "FLAC":
         sf.write(str(path), samples, audio.sample_rate, format="FLAC", subtype="PCM_24")
     elif format_name == "MP3":
-        from .mp3 import encode_mp3_256k
-
+        try:
+            from .mp3 import encode_mp3_256k
+        except ImportError as error:
+            raise RuntimeError(
+                "L’encodeur MP3 lameenc n’est pas installé. Installez-le avec : pip install lameenc"
+            ) from error
         path.write_bytes(encode_mp3_256k(audio))
     else:
         sf.write(str(path), samples, audio.sample_rate, format="OGG", subtype="VORBIS")
