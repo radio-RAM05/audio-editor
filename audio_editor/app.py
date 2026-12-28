@@ -7,6 +7,7 @@ from .editing import extract_range, insert_audio, remove_range
 from .playback import AudioPlayer
 from .processing import automatic_equalization, normalize, reduce_noise
 from .tracks import Track, create_track, mix_tracks
+from .voice_matching import match_voice_to_reference
 
 
 def format_time(seconds: float) -> str:
@@ -19,8 +20,8 @@ class AudioEditorApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("Audio Editor — Multitrack")
-        self.geometry("1100x760")
-        self.minsize(850, 560)
+        self.geometry("1100x820")
+        self.minsize(850, 600)
         self.tracks: list[Track] = []
         self.selected_index: int | None = None
         self.multitrack_var = tk.BooleanVar(value=False)
@@ -156,6 +157,18 @@ class AudioEditorApp(tk.Tk):
         self.progress_bar = ttk.Progressbar(transport, maximum=1, mode="determinate")
         self.progress_bar.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=10)
         ttk.Label(transport, textvariable=self.time_var).pack(side=tk.RIGHT)
+
+        matching = ttk.LabelFrame(container, text="Matching vocal", padding=10)
+        matching.pack(fill=tk.X, pady=(10, 0))
+        ttk.Button(
+            matching,
+            text="Matcher la deuxième voix au profil studio",
+            command=self.match_voice,
+        ).pack(side=tk.LEFT)
+        ttk.Label(matching, text="  Référence : première piste · Cible : piste sélectionnée").pack(
+            side=tk.LEFT,
+            padx=(10, 0),
+        )
 
         edit = ttk.LabelFrame(container, text="Édition de la sélection", padding=10)
         edit.pack(fill=tk.X, pady=(10, 0))
@@ -461,6 +474,36 @@ class AudioEditorApp(tk.Tk):
         self._reset_playback()
         self._refresh_track_tree()
         self.status_var.set(f"Audio collé à {position / track.audio.sample_rate:.2f} s.")
+
+    def match_voice(self) -> None:
+        if len(self.tracks) < 2:
+            messagebox.showinfo(
+                "Matching vocal",
+                "Importez d’abord une voix de référence puis une seconde voix.",
+                parent=self,
+            )
+            return
+        reference = self.tracks[0]
+        target = self.selected_track
+        if target is None or target is reference:
+            messagebox.showinfo(
+                "Matching vocal",
+                "Sélectionnez la seconde voix à matcher.",
+                parent=self,
+            )
+            return
+        self.status_var.set(f"Matching de « {target.name} » sur « {reference.name} »…")
+        self.update_idletasks()
+        try:
+            target.audio = match_voice_to_reference(target.audio, reference.audio)
+        except Exception as error:
+            self.status_var.set("Échec du matching vocal.")
+            messagebox.showerror("Erreur de matching vocal", str(error), parent=self)
+            return
+        self._clear_selection()
+        self._reset_playback()
+        self._refresh_track_tree()
+        self.status_var.set(f"Profil de « {target.name} » matché sur « {reference.name} ».")
 
     def export_audio(self) -> None:
         multitrack = self.multitrack_var.get()
