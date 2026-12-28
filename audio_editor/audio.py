@@ -57,6 +57,8 @@ def save_audio(path: str | Path, audio: AudioData) -> None:
     elif format_name == "FLAC":
         sf.write(str(path), samples, audio.sample_rate, format="FLAC", subtype="PCM_24")
     elif format_name == "MP3":
-        sf.write(str(path), samples, audio.sample_rate, format="MP3", subtype="MPEG_LAYER_III")
+        from .mp3 import encode_mp3_256k
+
+        path.write_bytes(encode_mp3_256k(audio))
     else:
         sf.write(str(path), samples, audio.sample_rate, format="OGG", subtype="VORBIS")

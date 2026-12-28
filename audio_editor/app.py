@@ -3,11 +3,13 @@ from collections.abc import Callable
 from tkinter import filedialog, messagebox, ttk
 
 from .audio import AudioData, load_audio, save_audio
+from .compression import bus_compress
 from .editing import extract_range, insert_audio, remove_range
 from .playback import AudioPlayer
 from .processing import automatic_equalization, normalize, reduce_noise
 from .tracks import Track, create_track, mix_tracks
 from .voice_matching import match_voice_to_reference
+from .widgets import Knob
 
 
 def format_time(seconds: float) -> str:
@@ -20,9 +22,10 @@ class AudioEditorApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("Audio Editor — Multitrack")
-        self.geometry("1100x820")
-        self.minsize(850, 600)
+        self.geometry("1100x700")
+        self.minsize(850, 520)
         self.tracks: list[Track] = []
+        self.reference_track: Track | None = None
         self.selected_index: int | None = None
         self.multitrack_var = tk.BooleanVar(value=False)
         self.player = AudioPlayer()
@@ -158,60 +161,122 @@ class AudioEditorApp(tk.Tk):
         self.progress_bar.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=10)
         ttk.Label(transport, textvariable=self.time_var).pack(side=tk.RIGHT)
 
-        matching = ttk.LabelFrame(container, text="Matching vocal", padding=10)
-        matching.pack(fill=tk.X, pady=(10, 0))
+        notebook = ttk.Notebook(container)
+        notebook.pack(fill=tk.X, pady=(10, 0))
+
+        matching_tab = ttk.Frame(notebook, padding=10)
+        notebook.add(matching_tab, text="Matching vocal")
         ttk.Button(
-            matching,
+            matching_tab,
+            text="Charger la piste de référence…",
+            command=self.load_reference,
+        ).pack(side=tk.LEFT)
+        ttk.Button(
+            matching_tab,
             text="Matcher la deuxième voix au profil studio",
             command=self.match_voice,
-        ).pack(side=tk.LEFT)
-        ttk.Label(matching, text="  Référence : première piste · Cible : piste sélectionnée").pack(
+        ).pack(side=tk.LEFT, padx=(8, 0))
+        ttk.Label(matching_tab, text="  Référence explicite · Cible : piste sélectionnée").pack(
             side=tk.LEFT,
             padx=(10, 0),
         )
 
-        edit = ttk.LabelFrame(container, text="Édition de la sélection", padding=10)
-        edit.pack(fill=tk.X, pady=(10, 0))
-        self.cut_button = ttk.Button(edit, text="Couper", command=self.cut_selection, state=tk.DISABLED)
+        edit_tab = ttk.Frame(notebook, padding=10)
+        notebook.add(edit_tab, text="Édition")
+        self.cut_button = ttk.Button(edit_tab, text="Couper", command=self.cut_selection, state=tk.DISABLED)
         self.cut_button.pack(side=tk.LEFT)
-        self.copy_button = ttk.Button(edit, text="Copier", command=self.copy_selection, state=tk.DISABLED)
+        self.copy_button = ttk.Button(edit_tab, text="Copier", command=self.copy_selection, state=tk.DISABLED)
         self.copy_button.pack(side=tk.LEFT, padx=(8, 0))
-        self.paste_button = ttk.Button(edit, text="Coller", command=self.paste_audio, state=tk.DISABLED)
+        self.paste_button = ttk.Button(edit_tab, text="Coller", command=self.paste_audio, state=tk.DISABLED)
         self.paste_button.pack(side=tk.LEFT, padx=(8, 0))
-        self.delete_button = ttk.Button(edit, text="Supprimer", command=self.delete_selection, state=tk.DISABLED)
+        self.delete_button = ttk.Button(edit_tab, text="Supprimer", command=self.delete_selection, state=tk.DISABLED)
         self.delete_button.pack(side=tk.LEFT, padx=(8, 0))
-        ttk.Label(container, textvariable=self.selection_var).pack(anchor=tk.W, pady=(6, 0))
+        ttk.Label(edit_tab, textvariable=self.selection_var).pack(anchor=tk.W, pady=(6, 0))
 
-        processing = ttk.LabelFrame(container, text="Retouche de la piste sélectionnée", padding=10)
-        processing.pack(fill=tk.X, pady=(10, 0))
+        processing_tab = ttk.Frame(notebook, padding=10)
+        notebook.add(processing_tab, text="Retouche")
         self.noise_button = ttk.Button(
-            processing,
+            processing_tab,
             text="Réduire le bruit",
             command=self.reduce_noise,
             state=tk.DISABLED,
         )
         self.noise_button.pack(side=tk.LEFT)
         self.equalization_button = ttk.Button(
-            processing,
+            processing_tab,
             text="Égalisation auto",
             command=self.equalize_automatically,
             state=tk.DISABLED,
         )
         self.equalization_button.pack(side=tk.LEFT, padx=(8, 0))
         self.normalize_button = ttk.Button(
-            processing,
+            processing_tab,
             text="Normaliser",
             command=self.normalize_audio,
             state=tk.DISABLED,
         )
         self.normalize_button.pack(side=tk.LEFT, padx=(8, 0))
         self.reset_button = ttk.Button(
-            processing,
+            processing_tab,
             text="Réinitialiser la piste",
             command=self.reset_audio,
             state=tk.DISABLED,
         )
         self.reset_button.pack(side=tk.LEFT, padx=(8, 0))
+
+        ssl_tab = ttk.Frame(notebook, padding=10)
+        notebook.add(ssl_tab, text="Bus SSL")
+        self.ssl_enabled_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            ssl_tab,
+            text="Activer le bus compressor",
+            variable=self.ssl_enabled_var,
+            command=self._on_ssl_toggle,
+        ).pack(side=tk.LEFT)
+        self.ssl_threshold_knob = Knob(
+            ssl_tab,
+            label="Seuil",
+            from_=-60,
+            to=0,
+            value=-18,
+            decimals=1,
+            suffix=" dB",
+            command=self._on_ssl_change,
+        )
+        self.ssl_threshold_knob.pack(side=tk.LEFT, padx=(10, 0))
+        self.ssl_ratio_knob = Knob(
+            ssl_tab,
+            label="Ratio",
+            from_=1,
+            to=20,
+            value=4,
+            decimals=1,
+            suffix=":1",
+            command=self._on_ssl_change,
+        )
+        self.ssl_ratio_knob.pack(side=tk.LEFT, padx=(10, 0))
+        self.ssl_attack_knob = Knob(
+            ssl_tab,
+            label="Attack",
+            from_=0.1,
+            to=100,
+            value=10,
+            decimals=1,
+            suffix=" ms",
+            command=self._on_ssl_change,
+        )
+        self.ssl_attack_knob.pack(side=tk.LEFT, padx=(10, 0))
+        self.ssl_release_knob = Knob(
+            ssl_tab,
+            label="Release",
+            from_=10,
+            to=1000,
+            value=100,
+            decimals=0,
+            suffix=" ms",
+            command=self._on_ssl_change,
+        )
+        self.ssl_release_knob.pack(side=tk.LEFT, padx=(10, 0))
 
         ttk.Label(
             container,
@@ -256,11 +321,12 @@ class AudioEditorApp(tk.Tk):
             for index, track in enumerate(self.tracks):
                 info = f"{track.channel_label} · {track.audio.duration:.1f} s"
                 state = "Muet" if track.muted else "Actif"
+                label = track.name + (" [Référence]" if track is self.reference_track else "")
                 self.track_tree.insert(
                     "",
                     tk.END,
                     iid=str(index),
-                    text=track.name,
+                    text=label,
                     values=(info, state),
                 )
             if self.tracks:
@@ -330,6 +396,8 @@ class AudioEditorApp(tk.Tk):
             return
         index = self.selected_index
         removed = self.tracks.pop(index)
+        if removed is self.reference_track:
+            self.reference_track = None
         self._clear_selection()
         self._reset_playback()
         if not self.tracks:
@@ -475,15 +543,41 @@ class AudioEditorApp(tk.Tk):
         self._refresh_track_tree()
         self.status_var.set(f"Audio collé à {position / track.audio.sample_rate:.2f} s.")
 
+    def load_reference(self) -> None:
+        path = filedialog.askopenfilename(
+            parent=self,
+            title="Charger la piste de référence",
+            filetypes=[
+                ("Fichiers audio", "*.wav *.flac *.ogg *.mp3"),
+                ("Tous les fichiers", "*.*"),
+            ],
+        )
+        if not path:
+            return
+        try:
+            audio = load_audio(path)
+        except Exception as error:
+            messagebox.showerror("Erreur de référence", str(error), parent=self)
+            return
+        track = create_track(path, audio)
+        self._clear_selection()
+        self._reset_playback()
+        self.tracks.append(track)
+        self.reference_track = track
+        if self.selected_index is None:
+            self.selected_index = len(self.tracks) - 1
+        self._refresh_track_tree()
+        self.status_var.set(f"Référence chargée : {track.name}. Sélectionnez la voix à matcher.")
+
     def match_voice(self) -> None:
-        if len(self.tracks) < 2:
+        reference = self.reference_track
+        if reference is None:
             messagebox.showinfo(
                 "Matching vocal",
-                "Importez d’abord une voix de référence puis une seconde voix.",
+                "Chargez d’abord la piste de référence avec le bouton dédié.",
                 parent=self,
             )
             return
-        reference = self.tracks[0]
         target = self.selected_track
         if target is None or target is reference:
             messagebox.showinfo(
@@ -532,6 +626,7 @@ class AudioEditorApp(tk.Tk):
             return
         try:
             audio_to_export = mix_tracks(self.tracks) if multitrack else selected.audio
+            audio_to_export = self._apply_ssl_bus(audio_to_export)
             save_audio(path, audio_to_export)
         except Exception as error:
             messagebox.showerror("Erreur d’export", str(error), parent=self)
@@ -542,13 +637,34 @@ class AudioEditorApp(tk.Tk):
             self.status_var.set(f"Piste « {selected.name} » exportée vers {path}")
         messagebox.showinfo("Export terminé", path, parent=self)
 
+    def _apply_ssl_bus(self, audio: AudioData) -> AudioData:
+        if not self.ssl_enabled_var.get():
+            return audio
+        return bus_compress(
+            audio,
+            threshold_dbfs=self.ssl_threshold_knob.value,
+            ratio=self.ssl_ratio_knob.value,
+            attack_ms=self.ssl_attack_knob.value,
+            release_ms=self.ssl_release_knob.value,
+        )
+
+    def _on_ssl_toggle(self) -> None:
+        self._reset_playback()
+        state = "activé" if self.ssl_enabled_var.get() else "désactivé"
+        self.status_var.set(f"Bus compressor SSL {state}.")
+
+    def _on_ssl_change(self, _value: float) -> None:
+        self.status_var.set("Réglages du bus SSL modifiés.")
+
     def _playback_audio(self) -> AudioData | None:
         if self.multitrack_var.get():
             if not any(not track.muted for track in self.tracks):
                 return None
-            return mix_tracks(self.tracks)
-        track = self.selected_track
-        return track.audio if track is not None else None
+            audio = mix_tracks(self.tracks)
+        else:
+            track = self.selected_track
+            audio = track.audio if track is not None else None
+        return self._apply_ssl_bus(audio) if audio is not None else None
 
     def play_audio(self) -> None:
         audio = self.player.audio

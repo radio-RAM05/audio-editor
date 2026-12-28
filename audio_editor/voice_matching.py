@@ -2,6 +2,7 @@ import numpy as np
 from scipy import ndimage, signal
 
 from .audio import AudioData
+from .compression import match_compression
 from .processing import reduce_noise
 from .tracks import resample_audio
 
@@ -84,12 +85,14 @@ def match_voice_to_reference(target: AudioData, reference: AudioData) -> AudioDa
             matched_channels.append(_fit_length(reconstructed, frame_count))
         matched = np.column_stack(matched_channels)
 
-    matched_mono = _mono(AudioData(samples=matched, sample_rate=target.sample_rate))
-    matched_rms = _rms(matched_mono)
-    if matched_rms > 1e-6:
-        level_gain = float(np.clip(reference_rms / matched_rms, 0.25, 4.0))
-        matched = matched * level_gain
-    peak = float(np.max(np.abs(matched))) if matched.size else 0.0
+    matched_audio = match_compression(
+        AudioData(samples=matched, sample_rate=target.sample_rate),
+        reference,
+    )
+    peak = float(np.max(np.abs(matched_audio.samples))) if matched_audio.samples.size else 0.0
     if peak > 0.95:
-        matched = matched * (0.95 / peak)
-    return AudioData(samples=matched, sample_rate=target.sample_rate)
+        matched_audio = AudioData(
+            samples=matched_audio.samples * (0.95 / peak),
+            sample_rate=matched_audio.sample_rate,
+        )
+    return matched_audio

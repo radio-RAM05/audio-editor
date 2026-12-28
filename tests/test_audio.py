@@ -19,8 +19,12 @@ def test_export_and_reload(tmp_path, extension):
     save_audio(path, audio)
     loaded = load_audio(path)
 
-    assert loaded.sample_rate == audio.sample_rate
-    assert loaded.channels == audio.channels
+    if extension == ".mp3":
+        assert loaded.sample_rate in (44100, 48000)
+        assert loaded.channels == 2
+    else:
+        assert loaded.sample_rate == audio.sample_rate
+        assert loaded.channels == audio.channels
     assert np.all(np.isfinite(loaded.samples))
     assert abs(loaded.duration - audio.duration) < 0.1
     if extension in {".wav", ".flac"}:
@@ -31,3 +35,22 @@ def test_export_and_reload(tmp_path, extension):
 def test_export_rejects_unknown_format(tmp_path):
     with pytest.raises(ValueError, match="non pris en charge"):
         save_audio(tmp_path / "audio.aac", make_audio())
+
+
+def test_mp3_export_is_256k_stereo(tmp_path):
+    sample_rate = 44100
+    time = np.arange(sample_rate) / sample_rate
+    audio = AudioData(0.2 * np.sin(2 * np.pi * 440 * time), sample_rate)
+    path = tmp_path / "audio.mp3"
+
+    save_audio(path, audio)
+
+    data = path.read_bytes()
+    sync = data.find(b"\xff\xfb")
+    assert sync >= 0
+    header = data[sync : sync + 4]
+    assert (header[2] >> 4) & 0x0F == 13
+    assert (header[3] >> 6) & 0x03 in (0, 1)
+    loaded = load_audio(path)
+    assert loaded.channels == 2
+    assert loaded.sample_rate == 44100
