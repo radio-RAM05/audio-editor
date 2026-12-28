@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "audio-editor"
-version = "0.7.0"
+version = "0.7.1"
 description = "Application desktop de retouche audio"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -12,7 +12,7 @@ dependencies = [
     "numpy>=1.26",
     "scipy>=1.11",
     "soundfile>=0.14",
-    "pygame>=2.6",
+    "pygame-ce>=2.5.9",
 ]
 
 [project.optional-dependencies]
