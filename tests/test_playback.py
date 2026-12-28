@@ -68,3 +68,37 @@ def test_finished_and_invalid_playback_positions(monkeypatch):
     player.play(audio, audio.duration)
     assert not player.is_playing
     assert player.position == 0.0
+
+
+def test_windows_mixer_falls_back_to_directsound(monkeypatch):
+    class FakeMixer:
+        def __init__(self):
+            self.initialized = None
+            self.init_drivers = []
+
+        def get_init(self):
+            return self.initialized
+
+        def pre_init(self, *args, **kwargs):
+            pass
+
+        def init(self):
+            driver = playback.os.environ.get("SDL_AUDIODRIVER")
+            self.init_drivers.append(driver)
+            if driver != "directsound":
+                raise RuntimeError("WASAPI can't initialize audio client")
+            self.initialized = (44100, -16, 2)
+
+        def quit(self):
+            self.initialized = None
+
+    fake_mixer = FakeMixer()
+    monkeypatch.setattr(playback.pygame, "mixer", fake_mixer)
+    monkeypatch.setattr(playback.sys, "platform", "win32")
+    monkeypatch.delenv("SDL_AUDIODRIVER", raising=False)
+
+    player = AudioPlayer()
+    player._ensure_mixer()
+
+    assert fake_mixer.initialized is not None
+    assert fake_mixer.init_drivers == [None, "directsound"]

@@ -25,7 +25,7 @@ En mode mono-piste, **Lecture** et **Exporter** portent sur la piste sélectionn
 
 ## Installation
 
-Python 3.10 ou plus récent est requis. Tkinter doit être disponible : il est inclus avec Python sur Windows et macOS. Sous Linux, installez le paquet `python3-tk` de votre distribution si nécessaire. La lecture audio utilise pygame-ce/SDL.
+Python 3.10 ou plus récent est requis. Tkinter doit être disponible : il est inclus avec Python sur Windows et macOS. Sous Linux, installez le paquet `python3-tk` de votre distribution si nécessaire. La lecture audio utilise pygame-ce/SDL. Sous Windows, en cas d’erreur WASAPI, l’application essaie automatiquement DirectSound puis WinMM.
 
 ```bash
 python -m venv .venv

@@ -1,5 +1,6 @@
 import io
 import os
+import sys
 import time
 
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
@@ -42,9 +43,27 @@ class AudioPlayer:
         return self._position
 
     def _ensure_mixer(self) -> None:
-        if not pygame.mixer.get_init():
-            pygame.mixer.pre_init(44100, -16, 2)
+        if pygame.mixer.get_init():
+            return
+        if sys.platform != "win32":
+            pygame.mixer.pre_init(44100, -16, 2, buffer=1024)
             pygame.mixer.init()
+            return
+        drivers = [os.environ.get("SDL_AUDIODRIVER"), "directsound", "winmm"]
+        errors = []
+        for driver in drivers:
+            if driver is None:
+                os.environ.pop("SDL_AUDIODRIVER", None)
+            else:
+                os.environ["SDL_AUDIODRIVER"] = driver
+            try:
+                pygame.mixer.pre_init(44100, -16, 2, buffer=1024)
+                pygame.mixer.init()
+                return
+            except Exception as error:
+                errors.append(f"{driver or 'WASAPI'}: {error}")
+                pygame.mixer.quit()
+        raise RuntimeError("Impossible d’initialiser la carte son : " + " | ".join(errors))
 
     def _make_sound(self, audio: AudioData):
         buffer = io.BytesIO()
