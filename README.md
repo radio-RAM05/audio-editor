@@ -13,6 +13,7 @@ Application desktop Python pour retoucher, éditer, écouter et enregistrer des 
 - Pistes mono, stéréo ou multicanal.
 - Lecture audio **Lecture / Pause / Stop**, avec reprise et barre de progression.
 - **Onglet Périphériques audio** pour sélectionner la sortie et l’entrée des cartes Tascam US-1x2, US-2x2, US-1x2HR et US-2x2HR.
+- **Périphériques audio système par défaut au démarrage sous Windows**, avec possibilité de basculer manuellement sur une carte Tascam.
 - **Enregistrement** depuis la carte Tascam sélectionnée, ajouté comme nouvelle piste audio.
 - Bouton dédié **Charger la piste de référence…** pour le matching vocal.
 - **Matching vocal** avec réduction de bruit, correspondance de l’enveloppe spectrale, compression de la dynamique et normalisation du niveau.

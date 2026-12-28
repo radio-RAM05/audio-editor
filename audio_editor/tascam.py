@@ -11,6 +11,22 @@ def _sd():
     return sd
 
 
+def default_audio_devices() -> tuple[int | None, int | None]:
+    sd = _sd()
+    defaults = sd.default.device
+    if isinstance(defaults, (tuple, list)):
+        input_index, output_index = defaults
+    else:
+        input_index = output_index = defaults
+
+    def normalize(index):
+        if index is None or index < 0:
+            return None
+        return int(index)
+
+    return normalize(output_index), normalize(input_index)
+
+
 def list_audio_devices() -> list[dict]:
     sd = _sd()
     host_apis = sd.query_hostapis()

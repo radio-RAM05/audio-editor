@@ -1,8 +1,10 @@
+from types import SimpleNamespace
+
 import numpy as np
 
 from audio_editor import tascam
 from audio_editor.audio import AudioData
-from audio_editor.tascam import RecordingSession, TascamPlayer, list_audio_devices
+from audio_editor.tascam import RecordingSession, TascamPlayer, default_audio_devices, list_audio_devices
 
 
 class FakeStream:
@@ -27,6 +29,7 @@ class FakeSD:
         self.stream = FakeStream()
         self.play_args = None
         self.input_kwargs = None
+        self.default = SimpleNamespace(device=[1, 0])
 
     def play(self, samples, sample_rate, device, blocking):
         self.play_args = {
@@ -106,3 +109,10 @@ def test_list_audio_devices(monkeypatch):
     assert devices[0]["host_api"] == "ASIO"
     assert devices[0]["inputs"] == 2
     assert devices[0]["outputs"] == 2
+
+
+def test_default_audio_devices(monkeypatch):
+    fake_sd = FakeSD()
+    monkeypatch.setattr(tascam, "_sd", lambda: fake_sd)
+
+    assert default_audio_devices() == (0, 1)

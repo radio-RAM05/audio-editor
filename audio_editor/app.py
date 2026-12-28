@@ -1,3 +1,4 @@
+import sys
 import tkinter as tk
 from collections.abc import Callable
 from tkinter import filedialog, messagebox, ttk
@@ -8,7 +9,7 @@ from .editing import extract_range, insert_audio, remove_range
 from .playback import AudioPlayer
 from .processing import automatic_equalization, normalize, reduce_noise
 from .tracks import Track, create_track, mix_tracks
-from .tascam import RecordingSession, TascamPlayer, list_audio_devices
+from .tascam import RecordingSession, TascamPlayer, default_audio_devices, list_audio_devices
 from .voice_matching import match_voice_to_reference
 from .widgets import Knob
 
@@ -59,6 +60,8 @@ class AudioEditorApp(tk.Tk):
         self._timeline_duration = 0.0
         self.selection_var = tk.StringVar(value="Aucune sélection")
         self._build_widgets()
+        if sys.platform == "win32":
+            self.refresh_devices(show_errors=False, use_defaults=True)
         self._update_buttons()
         self.draw_waveforms()
 
@@ -788,11 +791,14 @@ class AudioEditorApp(tk.Tk):
     def _device_label(device: dict) -> str:
         return f"{device['index']} : {device['name']} ({device['host_api']})"
 
-    def refresh_devices(self) -> None:
+    def refresh_devices(self, show_errors: bool = True, use_defaults: bool = False) -> None:
         try:
             devices = list_audio_devices()
         except Exception as error:
-            messagebox.showerror("Périphériques audio", str(error), parent=self)
+            if show_errors:
+                messagebox.showerror("Périphériques audio", str(error), parent=self)
+            else:
+                self.status_var.set("Périphériques audio indisponibles.")
             return
         output_devices = [device for device in devices if device["outputs"] > 0]
         input_devices = [device for device in devices if device["inputs"] > 0]
@@ -800,6 +806,25 @@ class AudioEditorApp(tk.Tk):
         self._input_devices = {self._device_label(device): device for device in input_devices}
         self.output_combo.configure(values=list(self._output_devices))
         self.input_combo.configure(values=list(self._input_devices))
+        if use_defaults:
+            try:
+                default_output, default_input = default_audio_devices()
+            except Exception:
+                default_output = default_input = None
+            if default_output is not None:
+                for label, device in self._output_devices.items():
+                    if device["index"] == default_output:
+                        self.output_combo.set(label)
+                        self.output_device = default_output
+                        break
+            if default_input is not None:
+                for label, device in self._input_devices.items():
+                    if device["index"] == default_input:
+                        self.input_combo.set(label)
+                        self.input_device = default_input
+                        break
+            if default_output is not None or default_input is not None:
+                self._replace_player()
         self.status_var.set(f"{len(devices)} périphérique(s) audio détecté(s).")
 
     def _replace_player(self) -> None:
