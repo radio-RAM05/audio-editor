@@ -1,24 +1,26 @@
 # Audio Editor
 
-Application desktop Python pour retoucher des fichiers audio avec Tkinter, NumPy, SciPy et libsndfile. L’interface multi-pistes est inspirée d’Audacity.
+Application desktop Python pour retoucher et écouter des fichiers audio avec Tkinter, NumPy, SciPy, libsndfile et pygame/SDL. L’interface est inspirée d’Audacity.
 
 ## Fonctions
 
-- Interface multi-pistes avec liste des pistes, formes d’onde et timeline.
+- Affichage **mono-piste par défaut**, avec option **Vue multipiste**.
+- Liste des pistes, formes d’onde et timeline.
 - Import de plusieurs fichiers audio, sélection, mise en sourdine et suppression de pistes.
 - Pistes mono, stéréo ou multicanal.
+- Lecture audio **Lecture / Pause / Stop**, avec reprise et barre de progression.
 - Réduction de bruit par soustraction spectrale sur la piste sélectionnée.
 - Égalisation automatique qui corrige la pente spectrale vers un équilibre de type bruit rose.
 - Normalisation de crête à -1 dBFS par défaut.
 - Réinitialisation de la piste sélectionnée.
 - Mixage des pistes actives avec resampling automatique si leurs fréquences d’échantillonnage diffèrent.
-- Export du mixage en WAV PCM 24 bits, FLAC PCM 24 bits, OGG Vorbis ou MP3 (MPEG Layer III).
+- Export en WAV PCM 24 bits, FLAC PCM 24 bits, OGG Vorbis ou MP3 (MPEG Layer III).
 
-La lecture prend en charge les formats reconnus par libsndfile, notamment WAV, FLAC, OGG et MP3. Le mixage est mono si toutes les pistes actives sont mono, stéréo sinon.
+En mode mono-piste, **Lecture** et **Exporter** portent sur la piste sélectionnée. En mode multipiste, ils portent sur le mix des pistes actives. La lecture prend en charge les formats reconnus par libsndfile, notamment WAV, FLAC, OGG et MP3. Le mixage est mono si toutes les pistes actives sont mono, stéréo sinon.
 
 ## Installation
 
-Python 3.10 ou plus récent est requis. Tkinter doit être disponible : il est inclus avec Python sur Windows et macOS. Sous Linux, installez le paquet `python3-tk` de votre distribution si nécessaire.
+Python 3.10 ou plus récent est requis. Tkinter doit être disponible : il est inclus avec Python sur Windows et macOS. Sous Linux, installez le paquet `python3-tk` de votre distribution si nécessaire. La lecture audio utilise pygame/SDL.
 
 ```bash
 python -m venv .venv
@@ -33,10 +35,11 @@ Sous Windows, activez l’environnement avec `.venv\Scripts\activate`.
 
 1. Lancez `audio-editor` ou `python -m audio_editor`.
 2. Cliquez sur **Importer un fichier…** pour ajouter une piste. Répétez l’opération pour créer un projet multipiste.
-3. Sélectionnez une piste dans la liste pour la retravailler.
-4. Utilisez **Muet / Activer** pour inclure ou exclure une piste du mixage, ou **Retirer** pour la supprimer.
+3. Par défaut, seule la piste sélectionnée est affichée. Cochez **Vue multipiste** pour afficher toutes les pistes.
+4. Utilisez **Lecture**, **Pause** et **Stop** pour écouter la piste sélectionnée ou le mix multipiste.
 5. Appliquez **Réduire le bruit**, **Égalisation auto**, **Normaliser** ou **Réinitialiser la piste**.
-6. Cliquez sur **Exporter le mix…** pour enregistrer les pistes actives au format WAV, FLAC, OGG ou MP3.
+6. Utilisez **Muet / Activer** ou **Retirer** pour gérer les pistes.
+7. Cliquez sur **Exporter la piste…** ou **Exporter le mix…** selon le mode actif pour enregistrer au format WAV, FLAC, OGG ou MP3.
 
 ## Développement
 

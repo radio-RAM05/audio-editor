@@ -3,20 +3,31 @@ from collections.abc import Callable
 from tkinter import filedialog, messagebox, ttk
 
 from .audio import AudioData, load_audio, save_audio
+from .playback import AudioPlayer
 from .processing import automatic_equalization, normalize, reduce_noise
 from .tracks import Track, create_track, mix_tracks
+
+
+def format_time(seconds: float) -> str:
+    minutes = int(seconds // 60)
+    remaining = int(seconds % 60)
+    return f"{minutes}:{remaining:02d}"
 
 
 class AudioEditorApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("Audio Editor — Multitrack")
-        self.geometry("1100x650")
-        self.minsize(850, 500)
+        self.geometry("1100x700")
+        self.minsize(850, 520)
         self.tracks: list[Track] = []
         self.selected_index: int | None = None
+        self.multitrack_var = tk.BooleanVar(value=False)
+        self.player = AudioPlayer()
         self._updating_tree = False
+        self._playback_after_id: str | None = None
         self.status_var = tk.StringVar(value="Importez un ou plusieurs fichiers audio pour commencer.")
+        self.time_var = tk.StringVar(value="0:00 / 0:00")
         self._build_widgets()
         self._update_buttons()
         self.draw_waveforms()
@@ -36,7 +47,7 @@ class AudioEditorApp(tk.Tk):
         ttk.Label(header, text="Audio Editor", font=("TkDefaultFont", 18, "bold")).pack(side=tk.LEFT)
         self.export_button = ttk.Button(
             header,
-            text="Exporter le mix…",
+            text="Exporter la piste…",
             command=self.export_audio,
             state=tk.DISABLED,
         )
@@ -45,9 +56,11 @@ class AudioEditorApp(tk.Tk):
         toolbar = ttk.Frame(container)
         toolbar.pack(fill=tk.X, pady=(0, 10))
         ttk.Button(toolbar, text="Importer un fichier…", command=self.import_file).pack(side=tk.LEFT)
-        ttk.Label(
+        ttk.Checkbutton(
             toolbar,
-            text="  Ajoutez plusieurs fichiers pour créer un projet mono ou multipiste.",
+            text="Vue multipiste",
+            variable=self.multitrack_var,
+            command=self._on_mode_change,
         ).pack(side=tk.LEFT, padx=(10, 0))
 
         main = ttk.Frame(container)
@@ -104,6 +117,33 @@ class AudioEditorApp(tk.Tk):
         wave_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         self.wave_canvas.bind("<Configure>", lambda _event: self.draw_waveforms())
 
+        transport = ttk.Frame(container)
+        transport.pack(fill=tk.X, pady=(10, 0))
+        self.play_button = ttk.Button(
+            transport,
+            text="Lecture",
+            command=self.play_audio,
+            state=tk.DISABLED,
+        )
+        self.play_button.pack(side=tk.LEFT)
+        self.pause_button = ttk.Button(
+            transport,
+            text="Pause",
+            command=self.pause_audio,
+            state=tk.DISABLED,
+        )
+        self.pause_button.pack(side=tk.LEFT, padx=(6, 0))
+        self.stop_button = ttk.Button(
+            transport,
+            text="Stop",
+            command=self.stop_audio,
+            state=tk.DISABLED,
+        )
+        self.stop_button.pack(side=tk.LEFT, padx=(6, 0))
+        self.progress_bar = ttk.Progressbar(transport, maximum=1, mode="determinate")
+        self.progress_bar.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=10)
+        ttk.Label(transport, textvariable=self.time_var).pack(side=tk.RIGHT)
+
         processing = ttk.LabelFrame(container, text="Retouche de la piste sélectionnée", padding=10)
         processing.pack(fill=tk.X, pady=(10, 0))
         self.noise_button = ttk.Button(
@@ -152,8 +192,17 @@ class AudioEditorApp(tk.Tk):
             self.reset_button,
         ):
             button.configure(state=state)
+        multitrack = self.multitrack_var.get()
         has_active_tracks = any(not track.muted for track in self.tracks)
-        self.export_button.configure(state=tk.NORMAL if has_active_tracks else tk.DISABLED)
+        if multitrack:
+            self.export_button.configure(text="Exporter le mix…", state=tk.NORMAL if has_active_tracks else tk.DISABLED)
+            can_play = has_active_tracks
+        else:
+            self.export_button.configure(text="Exporter la piste…", state=state)
+            can_play = self.selected_track is not None
+        self.play_button.configure(state=tk.NORMAL if can_play else tk.DISABLED)
+        self.pause_button.configure(state=tk.NORMAL if self.player.is_playing else tk.DISABLED)
+        self.stop_button.configure(state=tk.NORMAL if self.player.audio is not None else tk.DISABLED)
 
     def _refresh_track_tree(self) -> None:
         self._updating_tree = True
@@ -190,8 +239,21 @@ class AudioEditorApp(tk.Tk):
             return
         selection = self.track_tree.selection()
         self.selected_index = int(selection[0]) if selection else None
-        self._update_buttons()
+        self._reset_playback()
         self.draw_waveforms()
+
+    def _on_mode_change(self) -> None:
+        self._reset_playback()
+        self.draw_waveforms()
+        mode = "multipiste" if self.multitrack_var.get() else "mono-piste"
+        self.status_var.set(f"Vue {mode} activée.")
+
+    def _reset_playback(self) -> None:
+        self._cancel_playback_progress()
+        self.player.stop()
+        self.progress_bar.configure(value=0)
+        self.time_var.set("0:00 / 0:00")
+        self._update_buttons()
 
     def import_file(self) -> None:
         path = filedialog.askopenfilename(
@@ -210,6 +272,7 @@ class AudioEditorApp(tk.Tk):
             messagebox.showerror("Erreur d’import", str(error), parent=self)
             return
         track = create_track(path, audio)
+        self._reset_playback()
         self.tracks.append(track)
         self.selected_index = len(self.tracks) - 1
         self._refresh_track_tree()
@@ -221,6 +284,7 @@ class AudioEditorApp(tk.Tk):
             return
         index = self.selected_index
         removed = self.tracks.pop(index)
+        self._reset_playback()
         if not self.tracks:
             self.selected_index = None
         else:
@@ -233,6 +297,7 @@ class AudioEditorApp(tk.Tk):
         if track is None:
             return
         track.muted = not track.muted
+        self._reset_playback()
         self._refresh_track_tree()
         state = "mis en sourdine" if track.muted else "reactivé"
         self.status_var.set(f"Piste « {track.name} » {state}.")
@@ -250,6 +315,7 @@ class AudioEditorApp(tk.Tk):
             messagebox.showerror("Erreur de traitement", str(error), parent=self)
             return
         track.audio = processed
+        self._reset_playback()
         self._refresh_track_tree()
         self.status_var.set(f"Retouche appliquée à « {track.name} ».")
 
@@ -267,17 +333,25 @@ class AudioEditorApp(tk.Tk):
         if track is None:
             return
         track.audio = track.original_audio
+        self._reset_playback()
         self._refresh_track_tree()
         self.status_var.set(f"Piste « {track.name} » réinitialisée.")
 
     def export_audio(self) -> None:
-        active_count = sum(not track.muted for track in self.tracks)
-        if active_count == 0:
-            messagebox.showinfo("Export impossible", "Aucune piste active.", parent=self)
-            return
+        multitrack = self.multitrack_var.get()
+        selected = self.selected_track
+        if multitrack:
+            active_count = sum(not track.muted for track in self.tracks)
+            if active_count == 0:
+                messagebox.showinfo("Export impossible", "Aucune piste active.", parent=self)
+                return
+        else:
+            if selected is None:
+                return
+            active_count = 1
         path = filedialog.asksaveasfilename(
             parent=self,
-            title="Exporter le mixage des pistes",
+            title="Exporter l’audio",
             defaultextension=".wav",
             filetypes=[
                 ("WAV", "*.wav"),
@@ -289,13 +363,78 @@ class AudioEditorApp(tk.Tk):
         if not path:
             return
         try:
-            mixed = mix_tracks(self.tracks)
-            save_audio(path, mixed)
+            audio_to_export = mix_tracks(self.tracks) if multitrack else selected.audio
+            save_audio(path, audio_to_export)
         except Exception as error:
             messagebox.showerror("Erreur d’export", str(error), parent=self)
             return
-        self.status_var.set(f"Mix de {active_count} piste(s) exporté vers {path}")
+        if multitrack:
+            self.status_var.set(f"Mix de {active_count} piste(s) exporté vers {path}")
+        else:
+            self.status_var.set(f"Piste « {selected.name} » exportée vers {path}")
         messagebox.showinfo("Export terminé", path, parent=self)
+
+    def _playback_audio(self) -> AudioData | None:
+        if self.multitrack_var.get():
+            if not any(not track.muted for track in self.tracks):
+                return None
+            return mix_tracks(self.tracks)
+        track = self.selected_track
+        return track.audio if track is not None else None
+
+    def play_audio(self) -> None:
+        audio = self.player.audio
+        position = self.player.position
+        if audio is None or position >= audio.duration:
+            audio = self._playback_audio()
+            position = 0.0
+        if audio is None:
+            messagebox.showinfo("Lecture impossible", "Aucune piste active.", parent=self)
+            return
+        self._cancel_playback_progress()
+        try:
+            self.player.play(audio, position)
+        except Exception as error:
+            messagebox.showerror("Erreur de lecture", str(error), parent=self)
+            return
+        self._update_buttons()
+        self.status_var.set("Lecture…")
+        self._update_playback_progress()
+
+    def pause_audio(self) -> None:
+        if not self.player.is_playing:
+            return
+        self._cancel_playback_progress()
+        self.player.pause()
+        self._update_time_display()
+        self._update_buttons()
+        self.status_var.set("Lecture en pause.")
+
+    def stop_audio(self) -> None:
+        self._reset_playback()
+        self.status_var.set("Lecture arrêtée.")
+
+    def _cancel_playback_progress(self) -> None:
+        if self._playback_after_id is not None:
+            self.after_cancel(self._playback_after_id)
+            self._playback_after_id = None
+
+    def _update_time_display(self) -> None:
+        duration = self.player.duration
+        position = self.player.position
+        self.progress_bar.configure(maximum=max(duration, 0.001), value=min(position, duration))
+        self.time_var.set(f"{format_time(position)} / {format_time(duration)}")
+
+    def _update_playback_progress(self) -> None:
+        self._playback_after_id = None
+        if not self.player.is_playing:
+            self._update_time_display()
+            self._update_buttons()
+            if self.player.duration > 0 and self.player.position >= self.player.duration:
+                self.status_var.set("Lecture terminée.")
+            return
+        self._update_time_display()
+        self._playback_after_id = self.after(100, self._update_playback_progress)
 
     @staticmethod
     def _time_step(duration: float) -> float:
@@ -349,24 +488,25 @@ class AudioEditorApp(tk.Tk):
         canvas = self.wave_canvas
         canvas.delete("all")
         width = max(canvas.winfo_width(), 200)
-        if not self.tracks:
-            canvas.create_text(
-                width / 2,
-                120,
-                text="Importez un ou plusieurs fichiers audio.",
-                fill="#dddddd",
-            )
+        if self.multitrack_var.get():
+            indexed_tracks = list(enumerate(self.tracks))
+        else:
+            track = self.selected_track
+            indexed_tracks = [(self.selected_index, track)] if track is not None else []
+        if not indexed_tracks:
+            message = "Importez un ou plusieurs fichiers audio." if not self.tracks else "Sélectionnez une piste."
+            canvas.create_text(width / 2, 120, text=message, fill="#dddddd")
             canvas.configure(scrollregion=(0, 0, width, 240))
             return
         ruler_height = 36
-        row_heights = [90 if track.audio.channels == 1 else 140 for track in self.tracks]
+        row_heights = [90 if track.audio.channels == 1 else 140 for _, track in indexed_tracks]
         total_height = ruler_height + sum(row_heights) + 20
         canvas.configure(scrollregion=(0, 0, width, total_height))
-        duration = max(track.audio.duration for track in self.tracks)
+        duration = max(track.audio.duration for _, track in indexed_tracks)
         self._draw_ruler(width, ruler_height, duration, total_height)
         y = ruler_height + 10
-        for index, (track, row_height) in enumerate(zip(self.tracks, row_heights)):
-            selected = index == self.selected_index
+        for (actual_index, track), row_height in zip(indexed_tracks, row_heights):
+            selected = actual_index == self.selected_index
             background = "#2b3a4a" if selected else "#252525"
             canvas.create_rectangle(0, y, width, y + row_height, fill=background, outline="")
             if track.muted:
@@ -393,6 +533,11 @@ class AudioEditorApp(tk.Tk):
             if selected:
                 canvas.create_rectangle(0, y, width, y + row_height, outline="#65b5ff", width=2)
             y += row_height
+
+    def destroy(self) -> None:
+        self._cancel_playback_progress()
+        self.player.close()
+        super().destroy()
 
 
 def main() -> None:
