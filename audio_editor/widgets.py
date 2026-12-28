@@ -1,9 +1,8 @@
 import math
 import tkinter as tk
-from tkinter import ttk
 
 
-class Knob(ttk.Frame):
+class Knob(tk.Frame):
     def __init__(
         self,
         parent,
@@ -14,18 +13,26 @@ class Knob(ttk.Frame):
         decimals: int = 1,
         suffix: str = "",
         command=None,
+        vintage: bool = False,
     ) -> None:
-        super().__init__(parent)
+        self.vintage = vintage
+        self.panel_bg = "#e8dcc0" if vintage else "#2b2b2b"
+        self.label_fg = "#4a2f1a" if vintage else "#e6e6e6"
+        self.knob_fill = "#d8c49a" if vintage else "#1e1e1e"
+        self.knob_outline = "#6b4f2a" if vintage else "#777777"
+        self.arc_color = "#6b4f2a" if vintage else "#aaaaaa"
+        self.pointer_color = "#7a1f1f" if vintage else "#65b5ff"
+        super().__init__(parent, background=self.panel_bg)
         self.from_ = float(from_)
         self.to = float(to)
         self.value = max(self.from_, min(self.to, float(value)))
         self.decimals = decimals
         self.suffix = suffix
         self.command = command
-        self.canvas = tk.Canvas(self, width=64, height=64, background="#2b2b2b", highlightthickness=0)
+        self.canvas = tk.Canvas(self, width=64, height=64, background=self.panel_bg, highlightthickness=0)
         self.canvas.pack()
-        ttk.Label(self, text=label).pack()
-        self.value_label = ttk.Label(self, text="")
+        tk.Label(self, text=label, background=self.panel_bg, foreground=self.label_fg).pack()
+        self.value_label = tk.Label(self, text="", background=self.panel_bg, foreground=self.label_fg)
         self.value_label.pack()
         self.value_label.configure(text=self._format(self.value))
         self.canvas.bind("<Button-1>", self._on_press)
@@ -45,14 +52,14 @@ class Knob(ttk.Frame):
     def _draw(self) -> None:
         canvas = self.canvas
         canvas.delete("all")
-        canvas.create_oval(8, 8, 56, 56, fill="#1e1e1e", outline="#777777", width=2)
-        canvas.create_arc(8, 8, 56, 56, start=135, extent=270, style=tk.ARC, outline="#aaaaaa", width=3)
+        canvas.create_oval(8, 8, 56, 56, fill=self.knob_fill, outline=self.knob_outline, width=2)
+        canvas.create_arc(8, 8, 56, 56, start=135, extent=270, style=tk.ARC, outline=self.arc_color, width=3)
         ratio = (self.value - self.from_) / (self.to - self.from_) if self.to != self.from_ else 0.0
         angle = math.radians(135 + 270 * ratio)
         x = 32 + 22 * math.cos(angle)
         y = 32 + 22 * math.sin(angle)
-        canvas.create_line(32, 32, x, y, fill="#65b5ff", width=3)
-        canvas.create_oval(29, 29, 35, 35, fill="#65b5ff", outline="")
+        canvas.create_line(32, 32, x, y, fill=self.pointer_color, width=3)
+        canvas.create_oval(29, 29, 35, 35, fill=self.pointer_color, outline="")
 
     def _on_press(self, event: tk.Event) -> None:
         self._drag_y = event.y

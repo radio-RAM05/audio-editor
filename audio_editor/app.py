@@ -342,17 +342,48 @@ class AudioEditorApp(tk.Tk):
         )
         self.reset_button.pack(side=tk.LEFT, padx=(8, 0))
 
-        ssl_tab = ttk.Frame(notebook, padding=10)
+        ssl_tab = tk.Frame(notebook, background="#e8dcc0", padx=16, pady=12)
         notebook.add(ssl_tab, text="Bus SSL")
-        self.ssl_enabled_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(
+        tk.Label(
             ssl_tab,
+            text="SSL BUS COMPRESSOR",
+            background="#e8dcc0",
+            foreground="#4a2f1a",
+            font=("Georgia", 14, "bold"),
+        ).pack(anchor=tk.W)
+        tk.Label(
+            ssl_tab,
+            text="Vintage series — dynamics analogiques",
+            background="#e8dcc0",
+            foreground="#6b4f2a",
+            font=("Georgia", 9, "italic"),
+        ).pack(anchor=tk.W, pady=(0, 12))
+        ssl_controls = tk.Frame(ssl_tab, background="#e8dcc0")
+        ssl_controls.pack(anchor=tk.W)
+        self.ssl_enabled_var = tk.BooleanVar(value=False)
+        self.ssl_led = tk.Canvas(
+            ssl_controls,
+            width=18,
+            height=18,
+            background="#e8dcc0",
+            highlightthickness=0,
+        )
+        self.ssl_led.pack(side=tk.LEFT)
+        self._draw_ssl_led()
+        tk.Checkbutton(
+            ssl_controls,
             text="Activer le bus compressor",
             variable=self.ssl_enabled_var,
             command=self._on_ssl_toggle,
-        ).pack(side=tk.LEFT)
+            background="#e8dcc0",
+            foreground="#4a2f1a",
+            activebackground="#e8dcc0",
+            activeforeground="#4a2f1a",
+            selectcolor="#e8dcc0",
+            font=("Georgia", 10),
+        ).pack(side=tk.LEFT, padx=(6, 12))
         self.ssl_threshold_knob = Knob(
-            ssl_tab,
+            ssl_controls,
             label="Seuil",
             from_=-60,
             to=0,
@@ -360,10 +391,11 @@ class AudioEditorApp(tk.Tk):
             decimals=1,
             suffix=" dB",
             command=self._on_ssl_change,
+            vintage=True,
         )
         self.ssl_threshold_knob.pack(side=tk.LEFT, padx=(10, 0))
         self.ssl_ratio_knob = Knob(
-            ssl_tab,
+            ssl_controls,
             label="Ratio",
             from_=1,
             to=20,
@@ -371,10 +403,11 @@ class AudioEditorApp(tk.Tk):
             decimals=1,
             suffix=":1",
             command=self._on_ssl_change,
+            vintage=True,
         )
         self.ssl_ratio_knob.pack(side=tk.LEFT, padx=(10, 0))
         self.ssl_attack_knob = Knob(
-            ssl_tab,
+            ssl_controls,
             label="Attack",
             from_=0.1,
             to=100,
@@ -382,10 +415,11 @@ class AudioEditorApp(tk.Tk):
             decimals=1,
             suffix=" ms",
             command=self._on_ssl_change,
+            vintage=True,
         )
         self.ssl_attack_knob.pack(side=tk.LEFT, padx=(10, 0))
         self.ssl_release_knob = Knob(
-            ssl_tab,
+            ssl_controls,
             label="Release",
             from_=10,
             to=1000,
@@ -393,6 +427,7 @@ class AudioEditorApp(tk.Tk):
             decimals=0,
             suffix=" ms",
             command=self._on_ssl_change,
+            vintage=True,
         )
         self.ssl_release_knob.pack(side=tk.LEFT, padx=(10, 0))
 
@@ -909,8 +944,21 @@ class AudioEditorApp(tk.Tk):
             release_ms=self.ssl_release_knob.value,
         )
 
+    def _draw_ssl_led(self) -> None:
+        enabled = self.ssl_enabled_var.get()
+        self.ssl_led.delete("all")
+        self.ssl_led.create_oval(
+            3,
+            3,
+            15,
+            15,
+            fill="#b03a2e" if enabled else "#8a8a8a",
+            outline="#4a2f1a",
+        )
+
     def _on_ssl_toggle(self) -> None:
         self._reset_playback()
+        self._draw_ssl_led()
         state = "activé" if self.ssl_enabled_var.get() else "désactivé"
         self.status_var.set(f"Bus compressor SSL {state}.")
 

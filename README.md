@@ -21,7 +21,7 @@ Application desktop Python pour retoucher, éditer, écouter et enregistrer des 
 - Égalisation automatique qui corrige la pente spectrale vers un équilibre de type bruit rose.
 - Normalisation de crête à -1 dBFS par défaut.
 - Réinitialisation de la piste sélectionnée.
-- **Bus compressor SSL** avec potentiomètres rotatifs pour le seuil, le ratio, l’attaque et le release, applicable à la lecture et à l’export.
+- **Bus compressor SSL** avec potentiomètres rotatifs pour le seuil, le ratio, l’attaque et le release, applicable à la lecture et à l’export, dans un panneau vintage crème avec boutons laiton, pointeurs rouge foncé et LED d’activation.
 - Mixage des pistes actives avec resampling automatique si leurs fréquences d’échantillonnage diffèrent.
 - Export WAV PCM 24 bits, FLAC PCM 24 bits, OGG Vorbis et **MP3 256 kbit/s stéréo**.
 
