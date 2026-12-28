@@ -3,6 +3,7 @@ from collections.abc import Callable
 from tkinter import filedialog, messagebox, ttk
 
 from .audio import AudioData, load_audio, save_audio
+from .editing import extract_range, insert_audio, remove_range
 from .playback import AudioPlayer
 from .processing import automatic_equalization, normalize, reduce_noise
 from .tracks import Track, create_track, mix_tracks
@@ -18,8 +19,8 @@ class AudioEditorApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("Audio Editor — Multitrack")
-        self.geometry("1100x700")
-        self.minsize(850, 520)
+        self.geometry("1100x760")
+        self.minsize(850, 560)
         self.tracks: list[Track] = []
         self.selected_index: int | None = None
         self.multitrack_var = tk.BooleanVar(value=False)
@@ -28,6 +29,15 @@ class AudioEditorApp(tk.Tk):
         self._playback_after_id: str | None = None
         self.status_var = tk.StringVar(value="Importez un ou plusieurs fichiers audio pour commencer.")
         self.time_var = tk.StringVar(value="0:00 / 0:00")
+        self.audio_clipboard: AudioData | None = None
+        self.selection_start_frame: int | None = None
+        self.selection_end_frame: int | None = None
+        self._selection_dragging = False
+        self._track_rows: list[tuple[int, float, float]] = []
+        self._timeline_x_start = 10.0
+        self._timeline_x_end = 200.0
+        self._timeline_duration = 0.0
+        self.selection_var = tk.StringVar(value="Aucune sélection")
         self._build_widgets()
         self._update_buttons()
         self.draw_waveforms()
@@ -116,6 +126,9 @@ class AudioEditorApp(tk.Tk):
         self.wave_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         wave_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         self.wave_canvas.bind("<Configure>", lambda _event: self.draw_waveforms())
+        self.wave_canvas.bind("<Button-1>", self._on_canvas_press)
+        self.wave_canvas.bind("<B1-Motion>", self._on_canvas_drag)
+        self.wave_canvas.bind("<ButtonRelease-1>", self._on_canvas_release)
 
         transport = ttk.Frame(container)
         transport.pack(fill=tk.X, pady=(10, 0))
@@ -143,6 +156,18 @@ class AudioEditorApp(tk.Tk):
         self.progress_bar = ttk.Progressbar(transport, maximum=1, mode="determinate")
         self.progress_bar.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=10)
         ttk.Label(transport, textvariable=self.time_var).pack(side=tk.RIGHT)
+
+        edit = ttk.LabelFrame(container, text="Édition de la sélection", padding=10)
+        edit.pack(fill=tk.X, pady=(10, 0))
+        self.cut_button = ttk.Button(edit, text="Couper", command=self.cut_selection, state=tk.DISABLED)
+        self.cut_button.pack(side=tk.LEFT)
+        self.copy_button = ttk.Button(edit, text="Copier", command=self.copy_selection, state=tk.DISABLED)
+        self.copy_button.pack(side=tk.LEFT, padx=(8, 0))
+        self.paste_button = ttk.Button(edit, text="Coller", command=self.paste_audio, state=tk.DISABLED)
+        self.paste_button.pack(side=tk.LEFT, padx=(8, 0))
+        self.delete_button = ttk.Button(edit, text="Supprimer", command=self.delete_selection, state=tk.DISABLED)
+        self.delete_button.pack(side=tk.LEFT, padx=(8, 0))
+        ttk.Label(container, textvariable=self.selection_var).pack(anchor=tk.W, pady=(6, 0))
 
         processing = ttk.LabelFrame(container, text="Retouche de la piste sélectionnée", padding=10)
         processing.pack(fill=tk.X, pady=(10, 0))
@@ -203,6 +228,11 @@ class AudioEditorApp(tk.Tk):
         self.play_button.configure(state=tk.NORMAL if can_play else tk.DISABLED)
         self.pause_button.configure(state=tk.NORMAL if self.player.is_playing else tk.DISABLED)
         self.stop_button.configure(state=tk.NORMAL if self.player.audio is not None else tk.DISABLED)
+        selection_state = tk.NORMAL if self._selection_range() is not None else tk.DISABLED
+        for button in (self.cut_button, self.copy_button, self.delete_button):
+            button.configure(state=selection_state)
+        paste_state = tk.NORMAL if self.selected_track is not None and self.audio_clipboard is not None else tk.DISABLED
+        self.paste_button.configure(state=paste_state)
 
     def _refresh_track_tree(self) -> None:
         self._updating_tree = True
@@ -239,10 +269,12 @@ class AudioEditorApp(tk.Tk):
             return
         selection = self.track_tree.selection()
         self.selected_index = int(selection[0]) if selection else None
+        self._clear_selection()
         self._reset_playback()
         self.draw_waveforms()
 
     def _on_mode_change(self) -> None:
+        self._clear_selection()
         self._reset_playback()
         self.draw_waveforms()
         mode = "multipiste" if self.multitrack_var.get() else "mono-piste"
@@ -272,6 +304,7 @@ class AudioEditorApp(tk.Tk):
             messagebox.showerror("Erreur d’import", str(error), parent=self)
             return
         track = create_track(path, audio)
+        self._clear_selection()
         self._reset_playback()
         self.tracks.append(track)
         self.selected_index = len(self.tracks) - 1
@@ -284,6 +317,7 @@ class AudioEditorApp(tk.Tk):
             return
         index = self.selected_index
         removed = self.tracks.pop(index)
+        self._clear_selection()
         self._reset_playback()
         if not self.tracks:
             self.selected_index = None
@@ -297,6 +331,7 @@ class AudioEditorApp(tk.Tk):
         if track is None:
             return
         track.muted = not track.muted
+        self._clear_selection()
         self._reset_playback()
         self._refresh_track_tree()
         state = "mis en sourdine" if track.muted else "reactivé"
@@ -315,6 +350,7 @@ class AudioEditorApp(tk.Tk):
             messagebox.showerror("Erreur de traitement", str(error), parent=self)
             return
         track.audio = processed
+        self._clear_selection()
         self._reset_playback()
         self._refresh_track_tree()
         self.status_var.set(f"Retouche appliquée à « {track.name} ».")
@@ -333,9 +369,98 @@ class AudioEditorApp(tk.Tk):
         if track is None:
             return
         track.audio = track.original_audio
+        self._clear_selection()
         self._reset_playback()
         self._refresh_track_tree()
         self.status_var.set(f"Piste « {track.name} » réinitialisée.")
+
+    def _selection_range(self) -> tuple[int, int] | None:
+        track = self.selected_track
+        if track is None or self.selection_start_frame is None or self.selection_end_frame is None:
+            return None
+        start = min(self.selection_start_frame, self.selection_end_frame)
+        end = max(self.selection_start_frame, self.selection_end_frame)
+        start = max(0, start)
+        end = min(track.audio.samples.shape[0], end)
+        if end <= start:
+            return None
+        return start, end
+
+    def _clear_selection(self) -> None:
+        self.selection_start_frame = None
+        self.selection_end_frame = None
+        self._selection_dragging = False
+        self.selection_var.set("Aucune sélection")
+        self._update_buttons()
+
+    def _update_selection_label(self) -> None:
+        track = self.selected_track
+        selection = self._selection_range()
+        if track is None or selection is None:
+            self.selection_var.set("Aucune sélection")
+            return
+        start, end = selection
+        sample_rate = track.audio.sample_rate
+        self.selection_var.set(
+            f"Sélection : {start / sample_rate:.2f} s → {end / sample_rate:.2f} s "
+            f"({(end - start) / sample_rate:.2f} s)"
+        )
+
+    def copy_selection(self) -> None:
+        track = self.selected_track
+        selection = self._selection_range()
+        if track is None or selection is None:
+            messagebox.showinfo("Sélection requise", "Sélectionnez d’abord une partie de la piste.", parent=self)
+            return
+        self.audio_clipboard = extract_range(track.audio, *selection)
+        self._update_selection_label()
+        self._update_buttons()
+        self.status_var.set("Sélection copiée.")
+
+    def cut_selection(self) -> None:
+        track = self.selected_track
+        selection = self._selection_range()
+        if track is None or selection is None:
+            messagebox.showinfo("Sélection requise", "Sélectionnez d’abord une partie de la piste.", parent=self)
+            return
+        self.audio_clipboard = extract_range(track.audio, *selection)
+        track.audio = remove_range(track.audio, *selection)
+        self._clear_selection()
+        self._reset_playback()
+        self._refresh_track_tree()
+        self.status_var.set("Sélection coupée et copiée dans le presse-papiers.")
+
+    def delete_selection(self) -> None:
+        track = self.selected_track
+        selection = self._selection_range()
+        if track is None or selection is None:
+            messagebox.showinfo("Sélection requise", "Sélectionnez d’abord une partie de la piste.", parent=self)
+            return
+        track.audio = remove_range(track.audio, *selection)
+        self._clear_selection()
+        self._reset_playback()
+        self._refresh_track_tree()
+        self.status_var.set("Sélection supprimée.")
+
+    def paste_audio(self) -> None:
+        track = self.selected_track
+        if track is None or self.audio_clipboard is None:
+            messagebox.showinfo("Coller impossible", "Copiez ou coupez d’abord une sélection.", parent=self)
+            return
+        selection = self._selection_range()
+        if selection is None:
+            position = track.audio.samples.shape[0]
+        else:
+            position = min(selection[0], track.audio.samples.shape[0])
+        try:
+            track.audio = insert_audio(track.audio, self.audio_clipboard, position)
+        except Exception as error:
+            messagebox.showerror("Erreur de collage", str(error), parent=self)
+            return
+        self._clear_selection()
+        self._reset_playback()
+        self._refresh_track_tree()
+        self.status_var.set(f"Audio collé à {position / track.audio.sample_rate:.2f} s.")
 
     def export_audio(self) -> None:
         multitrack = self.multitrack_var.get()
@@ -484,9 +609,88 @@ class AudioEditorApp(tk.Tk):
         polygon = top_points + list(reversed(bottom_points))
         self.wave_canvas.create_polygon(polygon, fill=color, outline="")
 
+    def _time_from_x(self, x: float) -> float:
+        if self._timeline_duration <= 0 or self._timeline_x_end <= self._timeline_x_start:
+            return 0.0
+        ratio = (x - self._timeline_x_start) / (self._timeline_x_end - self._timeline_x_start)
+        ratio = max(0.0, min(1.0, ratio))
+        return ratio * self._timeline_duration
+
+    def _time_to_x(self, seconds: float) -> float:
+        if self._timeline_duration <= 0:
+            return self._timeline_x_start
+        ratio = max(0.0, min(1.0, seconds / self._timeline_duration))
+        return self._timeline_x_start + ratio * (self._timeline_x_end - self._timeline_x_start)
+
+    def _frame_from_x(self, x: float) -> int:
+        track = self.selected_track
+        if track is None:
+            return 0
+        frame = int(self._time_from_x(x) * track.audio.sample_rate)
+        return max(0, min(frame, track.audio.samples.shape[0]))
+
+    def _select_track_from_canvas(self, index: int) -> None:
+        if index == self.selected_index:
+            return
+        self.selected_index = index
+        self._updating_tree = True
+        try:
+            self.track_tree.selection_set(str(index))
+            self.track_tree.focus(str(index))
+        finally:
+            self._updating_tree = False
+        self._clear_selection()
+        self._reset_playback()
+
+    def _on_canvas_press(self, event: tk.Event) -> None:
+        row = next(
+            (actual for actual, top, bottom in self._track_rows if top <= event.y <= bottom),
+            None,
+        )
+        if row is None:
+            return
+        self._select_track_from_canvas(row)
+        if self.selected_track is None:
+            return
+        self._selection_dragging = True
+        self.selection_start_frame = self._frame_from_x(event.x)
+        self.selection_end_frame = self.selection_start_frame
+        self._update_selection_label()
+        self._update_buttons()
+        self.draw_waveforms()
+
+    def _on_canvas_drag(self, event: tk.Event) -> None:
+        if not self._selection_dragging:
+            return
+        self.selection_end_frame = self._frame_from_x(event.x)
+        self._update_selection_label()
+        self.draw_waveforms()
+
+    def _on_canvas_release(self, event: tk.Event) -> None:
+        if not self._selection_dragging:
+            return
+        self._selection_dragging = False
+        self.selection_end_frame = self._frame_from_x(event.x)
+        selection = self._selection_range()
+        if selection is None:
+            self._clear_selection()
+        else:
+            self.selection_start_frame, self.selection_end_frame = selection
+            self._update_selection_label()
+            track = self.selected_track
+            if track is not None:
+                start, end = selection
+                self.status_var.set(
+                    f"Sélection : {start / track.audio.sample_rate:.2f} s → "
+                    f"{end / track.audio.sample_rate:.2f} s."
+                )
+        self._update_buttons()
+        self.draw_waveforms()
+
     def draw_waveforms(self) -> None:
         canvas = self.wave_canvas
         canvas.delete("all")
+        self._track_rows = []
         width = max(canvas.winfo_width(), 200)
         if self.multitrack_var.get():
             indexed_tracks = list(enumerate(self.tracks))
@@ -494,6 +698,7 @@ class AudioEditorApp(tk.Tk):
             track = self.selected_track
             indexed_tracks = [(self.selected_index, track)] if track is not None else []
         if not indexed_tracks:
+            self._timeline_duration = 0.0
             message = "Importez un ou plusieurs fichiers audio." if not self.tracks else "Sélectionnez une piste."
             canvas.create_text(width / 2, 120, text=message, fill="#dddddd")
             canvas.configure(scrollregion=(0, 0, width, 240))
@@ -503,12 +708,22 @@ class AudioEditorApp(tk.Tk):
         total_height = ruler_height + sum(row_heights) + 20
         canvas.configure(scrollregion=(0, 0, width, total_height))
         duration = max(track.audio.duration for _, track in indexed_tracks)
+        self._timeline_x_start = 10.0
+        self._timeline_x_end = float(width - 10)
+        self._timeline_duration = duration
         self._draw_ruler(width, ruler_height, duration, total_height)
+        selection = self._selection_range()
         y = ruler_height + 10
         for (actual_index, track), row_height in zip(indexed_tracks, row_heights):
+            self._track_rows.append((actual_index, y, y + row_height))
             selected = actual_index == self.selected_index
             background = "#2b3a4a" if selected else "#252525"
             canvas.create_rectangle(0, y, width, y + row_height, fill=background, outline="")
+            if selected and selection is not None:
+                start_frame, end_frame = selection
+                x_start = self._time_to_x(start_frame / track.audio.sample_rate)
+                x_end = self._time_to_x(end_frame / track.audio.sample_rate)
+                canvas.create_rectangle(x_start, y, x_end, y + row_height, fill="#35546e", outline="")
             if track.muted:
                 color = "#777777"
             elif selected:
@@ -523,13 +738,14 @@ class AudioEditorApp(tk.Tk):
             else:
                 centers = [y + row_height * 0.45, y + row_height * 0.78]
                 amplitudes = [row_height * 0.18, row_height * 0.18]
+            track_width = max(1, int((width - 20) * (track.audio.duration / duration))) if duration > 0 else width - 20
             for channel_index, center in enumerate(centers):
                 if track.audio.channels > channel_index:
                     channel = track.audio.samples[:, channel_index]
                 else:
                     channel = track.audio.samples[:, 0]
-                canvas.create_line(10, center, width - 10, center, fill="#444444")
-                self._draw_waveform(channel, 10, center, amplitudes[channel_index], color, width - 20)
+                canvas.create_line(10, center, 10 + track_width, center, fill="#444444")
+                self._draw_waveform(channel, 10, center, amplitudes[channel_index], color, track_width)
             if selected:
                 canvas.create_rectangle(0, y, width, y + row_height, outline="#65b5ff", width=2)
             y += row_height

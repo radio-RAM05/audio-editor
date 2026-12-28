@@ -1,12 +1,14 @@
 # Audio Editor
 
-Application desktop Python pour retoucher et écouter des fichiers audio avec Tkinter, NumPy, SciPy, libsndfile et pygame/SDL. L’interface est inspirée d’Audacity.
+Application desktop Python pour retoucher, éditer et écouter des fichiers audio avec Tkinter, NumPy, SciPy, libsndfile et pygame/SDL. L’interface est inspirée d’Audacity.
 
 ## Fonctions
 
 - Affichage **mono-piste par défaut**, avec option **Vue multipiste**.
 - Liste des pistes, formes d’onde et timeline.
-- Import de plusieurs fichiers audio, sélection, mise en sourdine et suppression de pistes.
+- Sélection d’une plage audio en glissant la souris sur la forme d’onde.
+- **Couper**, **Copier**, **Coller** et **Supprimer** la sélection avec un presse-papiers audio interne.
+- Import de plusieurs fichiers audio, sélection de piste, mise en sourdine et suppression de pistes.
 - Pistes mono, stéréo ou multicanal.
 - Lecture audio **Lecture / Pause / Stop**, avec reprise et barre de progression.
 - Réduction de bruit par soustraction spectrale sur la piste sélectionnée.
@@ -16,7 +18,7 @@ Application desktop Python pour retoucher et écouter des fichiers audio avec Tk
 - Mixage des pistes actives avec resampling automatique si leurs fréquences d’échantillonnage diffèrent.
 - Export en WAV PCM 24 bits, FLAC PCM 24 bits, OGG Vorbis ou MP3 (MPEG Layer III).
 
-En mode mono-piste, **Lecture** et **Exporter** portent sur la piste sélectionnée. En mode multipiste, ils portent sur le mix des pistes actives. La lecture prend en charge les formats reconnus par libsndfile, notamment WAV, FLAC, OGG et MP3. Le mixage est mono si toutes les pistes actives sont mono, stéréo sinon.
+En mode mono-piste, **Lecture** et **Exporter** portent sur la piste sélectionnée. En mode multipiste, ils portent sur le mix des pistes actives. Le collage insère l’audio au début de la sélection, ou à la fin de la piste si aucune sélection n’est active. La lecture prend en charge les formats reconnus par libsndfile, notamment WAV, FLAC, OGG et MP3. Le mixage est mono si toutes les pistes actives sont mono, stéréo sinon.
 
 ## Installation
 
@@ -36,10 +38,12 @@ Sous Windows, activez l’environnement avec `.venv\Scripts\activate`.
 1. Lancez `audio-editor` ou `python -m audio_editor`.
 2. Cliquez sur **Importer un fichier…** pour ajouter une piste. Répétez l’opération pour créer un projet multipiste.
 3. Par défaut, seule la piste sélectionnée est affichée. Cochez **Vue multipiste** pour afficher toutes les pistes.
-4. Utilisez **Lecture**, **Pause** et **Stop** pour écouter la piste sélectionnée ou le mix multipiste.
-5. Appliquez **Réduire le bruit**, **Égalisation auto**, **Normaliser** ou **Réinitialiser la piste**.
-6. Utilisez **Muet / Activer** ou **Retirer** pour gérer les pistes.
-7. Cliquez sur **Exporter la piste…** ou **Exporter le mix…** selon le mode actif pour enregistrer au format WAV, FLAC, OGG ou MP3.
+4. Glissez la souris sur la forme d’onde pour sélectionner une plage audio.
+5. Utilisez **Couper**, **Copier**, **Coller** ou **Supprimer** pour modifier la piste sélectionnée.
+6. Utilisez **Lecture**, **Pause** et **Stop** pour écouter la piste sélectionnée ou le mix multipiste.
+7. Appliquez **Réduire le bruit**, **Égalisation auto**, **Normaliser** ou **Réinitialiser la piste**.
+8. Utilisez **Muet / Activer** ou **Retirer** pour gérer les pistes.
+9. Cliquez sur **Exporter la piste…** ou **Exporter le mix…** selon le mode actif pour enregistrer au format WAV, FLAC, OGG ou MP3.
 
 ## Développement
 
