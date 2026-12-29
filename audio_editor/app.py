@@ -33,7 +33,7 @@ class AudioEditorApp(tk.Tk):
         self._configure_style()
         self._build_menu()
         self.title("Audio Editor — Audacity 4.0")
-        self.geometry("1100x700")
+        self.geometry("1100x800")
         self.minsize(850, 520)
         self.tracks: list[Track] = []
         self.reference_track: Track | None = None
@@ -460,6 +460,13 @@ class AudioEditorApp(tk.Tk):
         )
         self.ssl_release_knob.pack(side=tk.LEFT, padx=(10, 0))
 
+        glu_vu_panel = tk.Frame(ssl_controls, background="#e8dcc0")
+        glu_vu_panel.pack(side=tk.RIGHT, padx=(12, 0))
+        self.glu_playback_vu = VUMeter(glu_vu_panel, label="Lecture", analog=True)
+        self.glu_playback_vu.pack(side=tk.LEFT, padx=(0, 12))
+        self.glu_recording_vu = VUMeter(glu_vu_panel, label="Enregistrement", analog=True)
+        self.glu_recording_vu.pack(side=tk.LEFT)
+
         devices_tab = ttk.Frame(notebook, padding=10)
         notebook.add(devices_tab, text="Périphériques")
         ttk.Button(
@@ -590,6 +597,7 @@ class AudioEditorApp(tk.Tk):
         self._cancel_playback_progress()
         self.player.stop()
         self.playback_vu.clear()
+        self.glu_playback_vu.clear()
         self.progress_bar.configure(value=0)
         self.time_var.set("00h00m00.00s")
         self._update_buttons()
@@ -947,6 +955,7 @@ class AudioEditorApp(tk.Tk):
             return
         self.recording_session = session
         self.recording_vu.clear()
+        self.glu_recording_vu.clear()
         self._update_buttons()
         self._update_recording_meter()
         self.status_var.set(f"Enregistrement via {device['name']}…")
@@ -1030,6 +1039,7 @@ class AudioEditorApp(tk.Tk):
             return
         self._cancel_playback_progress()
         self.playback_vu.clear()
+        self.glu_playback_vu.clear()
         try:
             self.player.play(audio, position)
         except Exception as error:
@@ -1045,6 +1055,7 @@ class AudioEditorApp(tk.Tk):
         self._cancel_playback_progress()
         self.player.pause()
         self.playback_vu.clear()
+        self.glu_playback_vu.clear()
         self._update_time_display()
         self._update_buttons()
         self.status_var.set("Lecture en pause.")
@@ -1064,14 +1075,18 @@ class AudioEditorApp(tk.Tk):
             self.after_cancel(self._recording_after_id)
             self._recording_after_id = None
         self.recording_vu.clear()
+        self.glu_recording_vu.clear()
 
     def _update_recording_meter(self) -> None:
         self._recording_after_id = None
         session = self.recording_session
         if session is None:
             self.recording_vu.clear()
+            self.glu_recording_vu.clear()
             return
-        self.recording_vu.set_levels(*session.levels)
+        levels = session.levels
+        self.recording_vu.set_levels(*levels)
+        self.glu_recording_vu.set_levels(*levels)
         self._recording_after_id = self.after(100, self._update_recording_meter)
 
     def _cancel_playback_progress(self) -> None:
@@ -1089,12 +1104,15 @@ class AudioEditorApp(tk.Tk):
         self._playback_after_id = None
         if not self.player.is_playing:
             self.playback_vu.clear()
+            self.glu_playback_vu.clear()
             self._update_time_display()
             self._update_buttons()
             if self.player.duration > 0 and self.player.position >= self.player.duration:
                 self.status_var.set("Lecture terminée.")
             return
-        self.playback_vu.set_levels(*levels_at(self.player.audio, self.player.position))
+        levels = levels_at(self.player.audio, self.player.position)
+        self.playback_vu.set_levels(*levels)
+        self.glu_playback_vu.set_levels(*levels)
         self._update_time_display()
         self._playback_after_id = self.after(100, self._update_playback_progress)
 

@@ -69,10 +69,11 @@ def make_transport_icon(kind: str) -> tk.PhotoImage:
 
 
 class VUMeter(tk.Frame):
-    def __init__(self, parent, label: str) -> None:
+    def __init__(self, parent, label: str, analog: bool = False) -> None:
         super().__init__(parent, background="#2b2b2b")
+        self.analog = analog
         self.width = 240
-        self.height = 105
+        self.height = 105 if analog else 48
         self.pivot_x = 120
         self.pivot_y = 95
         self.radius = 75
@@ -101,11 +102,11 @@ class VUMeter(tk.Frame):
         self.levels = (max(0.0, float(left)), max(0.0, float(right)))
         self._draw()
 
-    @staticmethod
-    def _db(level: float) -> float:
+    def _db(self, level: float) -> float:
         if level <= 0.000001:
             return -60.0
-        return max(-60.0, min(3.0, 20 * math.log10(level)))
+        maximum = 3.0 if self.analog else 0.0
+        return max(-60.0, min(maximum, 20 * math.log10(level)))
 
     @staticmethod
     def _angle(db: float) -> float:
@@ -113,6 +114,36 @@ class VUMeter(tk.Frame):
         return 210 + 120 * ratio
 
     def _draw(self) -> None:
+        if self.analog:
+            self._draw_analog()
+        else:
+            self._draw_digital()
+
+    def _draw_digital(self) -> None:
+        canvas = self.canvas
+        canvas.delete("all")
+        bar_start = 24
+        bar_end = self.width - 38
+        for row, (name, level) in enumerate(zip(("L", "R"), self.levels)):
+            y = 7 + row * 20
+            db = self._db(level)
+            ratio = (db + 60) / 60
+            canvas.create_text(4, y + 5, text=name, anchor=tk.W, fill="#e6e6e6")
+            canvas.create_rectangle(bar_start, y, bar_end, y + 10, fill="#3a3a3a", outline="")
+            if ratio > 0:
+                color = "#4caf50" if db < -12 else "#ffc107" if db < -3 else "#f44336"
+                canvas.create_rectangle(
+                    bar_start,
+                    y,
+                    bar_start + (bar_end - bar_start) * ratio,
+                    y + 10,
+                    fill=color,
+                    outline="",
+                )
+            value = "-inf" if level <= 0.000001 else f"{db:.0f}"
+            canvas.create_text(self.width - 3, y + 5, text=value, anchor=tk.E, fill="#e6e6e6")
+
+    def _draw_analog(self) -> None:
         canvas = self.canvas
         canvas.delete("all")
         cx = self.pivot_x
