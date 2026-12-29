@@ -69,9 +69,10 @@ def make_transport_icon(kind: str) -> tk.PhotoImage:
 
 
 class VUMeter(tk.Frame):
-    def __init__(self, parent, label: str, analog: bool = False) -> None:
+    def __init__(self, parent, label: str, analog: bool = False, gain_reduction: bool = False) -> None:
         super().__init__(parent, background="#2b2b2b")
         self.analog = analog
+        self.gain_reduction = gain_reduction
         self.width = 240
         self.height = 105 if analog else 48
         self.pivot_x = 120
@@ -96,9 +97,16 @@ class VUMeter(tk.Frame):
         self._draw()
 
     def clear(self) -> None:
-        self.set_levels(0.0, 0.0)
+        if self.gain_reduction:
+            self.set_gain_reduction(0.0, 0.0)
+        else:
+            self.set_levels(0.0, 0.0)
 
     def set_levels(self, left: float, right: float) -> None:
+        self.levels = (max(0.0, float(left)), max(0.0, float(right)))
+        self._draw()
+
+    def set_gain_reduction(self, left: float, right: float) -> None:
         self.levels = (max(0.0, float(left)), max(0.0, float(right)))
         self._draw()
 
@@ -112,6 +120,15 @@ class VUMeter(tk.Frame):
     def _angle(db: float) -> float:
         ratio = (max(-60.0, min(3.0, db)) + 60) / 63
         return 210 + 120 * ratio
+
+    def _scale_angle(self, db: float) -> float:
+        if self.gain_reduction:
+            ratio = min(30.0, max(0.0, -db)) / 30
+            return 210 + 120 * ratio
+        return self._angle(db)
+
+    def _needle_db(self, value: float) -> float:
+        return -value if self.gain_reduction else self._db(value)
 
     def _draw(self) -> None:
         if self.analog:
@@ -151,7 +168,7 @@ class VUMeter(tk.Frame):
         radius = self.radius
         bounds = (cx - radius, cy - radius, cx + radius, cy + radius)
         canvas.create_arc(bounds, start=210, extent=120, style=tk.ARC, outline="#e6e6e6", width=2)
-        red_start = self._angle(-3)
+        red_start = self._scale_angle(-24 if self.gain_reduction else -3)
         canvas.create_arc(
             bounds,
             start=red_start,
@@ -160,8 +177,9 @@ class VUMeter(tk.Frame):
             outline="#f44336",
             width=3,
         )
-        for db in (-60, -20, -10, -6, -3, 0, 3):
-            angle = math.radians(self._angle(db))
+        ticks = (0, -6, -12, -18, -24, -30) if self.gain_reduction else (-60, -20, -10, -6, -3, 0, 3)
+        for db in ticks:
+            angle = math.radians(self._scale_angle(db))
             x1 = cx + 65 * math.cos(angle)
             y1 = cy + 65 * math.sin(angle)
             x2 = cx + 73 * math.cos(angle)
@@ -174,7 +192,7 @@ class VUMeter(tk.Frame):
             ("L", self.levels[0], "#65b5ff", 12),
             ("R", self.levels[1], "#f44336", 228),
         ):
-            angle = math.radians(self._angle(self._db(level)))
+            angle = math.radians(self._scale_angle(self._needle_db(level)))
             x = cx + 62 * math.cos(angle)
             y = cy + 62 * math.sin(angle)
             canvas.create_line(cx, cy, x, y, fill=color, width=2)

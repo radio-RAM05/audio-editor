@@ -12,7 +12,7 @@ Application desktop Python pour retoucher, éditer, écouter et enregistrer des 
 - Import de plusieurs fichiers audio, sélection de piste, mise en sourdine et suppression de pistes.
 - Pistes mono, stéréo ou multicanal.
 - Lecture audio avec boutons **icônes Lecture / Pause / Stop / Enregistrer** et infobulles ; le bouton **Stop** arrête aussi bien la lecture que l’enregistrement.
-- **VU-mètres numériques stéréo** dans le transport et **VU-mètres analogiques à aiguilles L/R uniquement dans l’onglet Glu-Comp**, avec niveaux RMS en dB.
+- **VU-mètres numériques stéréo** dans le transport et **VU-mètres analogiques à aiguilles L/R uniquement dans Glu-Comp**, indiquant la **réduction de gain de la compression** en dB.
 - **Onglet Périphériques audio** pour sélectionner la sortie et l’entrée des cartes Tascam US-1x2, US-2x2, US-1x2HR et US-2x2HR.
 - **Périphériques audio système par défaut au démarrage sous Windows**, avec possibilité de basculer manuellement sur une carte Tascam.
 - **Enregistrement** depuis la carte Tascam sélectionnée, ajouté comme nouvelle piste audio.
@@ -51,10 +51,10 @@ Sous Windows, activez l’environnement avec `.venv\Scripts\activate`.
 4. Pour le matching vocal, cliquez sur **Charger la piste de référence…** et choisissez la voix de référence.
 5. Importez la seconde voix avec **Importer un fichier…**, puis sélectionnez cette piste.
 6. Cliquez sur **Matcher la deuxième voix au profil studio**.
-7. Dans l’onglet **Glu-Comp**, activez le compresseur et réglez les potentiomètres rotatifs **Seuil**, **Ratio**, **Attack** et **Release**.
+7. Dans l’onglet **Glu-Comp**, activez le compresseur, réglez les potentiomètres rotatifs **Seuil**, **Ratio**, **Attack** et **Release**, et observez la réduction de gain sur les VU-mètres à aiguilles **Compression L/R**.
 8. Par défaut, seule la piste sélectionnée est affichée. Cochez **Vue multipiste** pour afficher toutes les pistes.
 9. Glissez la souris sur la forme d’onde pour sélectionner une plage audio, puis utilisez **Couper**, **Copier**, **Coller** ou **Supprimer**.
-10. Utilisez les icônes avec leurs labels **Lecture**, **Pause** et **Stop** pour écouter la piste sélectionnée ou le mix multipiste ; les VU-mètres numériques sont dans le transport et les VU-mètres à aiguilles sont dans **Glu-Comp**.
+10. Utilisez les icônes avec leurs labels **Lecture**, **Pause** et **Stop** pour écouter la piste sélectionnée ou le mix multipiste ; les VU-mètres numériques sont dans le transport et les VU-mètres à aiguilles de **Glu-Comp** indiquent la réduction de gain.
 11. Appliquez **Réduire le bruit**, **Égalisation auto**, **Normaliser** ou **Réinitialiser la piste**.
 12. Utilisez **Muet / Activer** ou **Supprimer** pour gérer les pistes, puis **Exporter la piste…** ou **Exporter le mix…** selon le mode actif. Les exports MP3 sont en 256 kbit/s stéréo.
 

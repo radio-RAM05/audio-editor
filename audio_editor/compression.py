@@ -24,23 +24,23 @@ def crest_factor_db(audio: AudioData) -> float:
     return 20 * np.log10(peak / rms)
 
 
-def compress_audio(
-    audio: AudioData,
-    threshold_dbfs: float = -18.0,
-    ratio: float = 4.0,
-    attack_ms: float = 10.0,
-    release_ms: float = 100.0,
+def _sample_gain_db(
+    samples: np.ndarray,
+    sample_rate: int,
+    threshold_dbfs: float,
+    ratio: float,
+    attack_ms: float,
+    release_ms: float,
     makeup_gain_db: float = 0.0,
-) -> AudioData:
+) -> np.ndarray:
     if ratio < 1:
         raise ValueError("Le ratio de compression doit être supérieur ou égal à 1.")
     if attack_ms < 0 or release_ms < 0:
         raise ValueError("Les temps d’attaque et de release doivent être positifs.")
-    samples = audio.samples
     if samples.shape[0] == 0:
-        return AudioData(samples=samples.copy(), sample_rate=audio.sample_rate)
+        return np.zeros(0, dtype=np.float64)
     mono = _mono(samples)
-    frame_size = max(1, int(audio.sample_rate * 0.01))
+    frame_size = max(1, int(sample_rate * 0.01))
     frame_count = int(np.ceil(samples.shape[0] / frame_size))
     frame_rms = np.zeros(frame_count, dtype=np.float64)
     for index in range(frame_count):
@@ -48,7 +48,7 @@ def compress_audio(
         end = min(start + frame_size, samples.shape[0])
         frame_rms[index] = _rms(mono[start:end])
     detector_db = 20 * np.log10(frame_rms + 1e-12)
-    frame_duration = frame_size / audio.sample_rate
+    frame_duration = frame_size / sample_rate
     attack_coefficient = np.exp(-frame_duration / (attack_ms / 1000)) if attack_ms > 0 else 0.0
     release_coefficient = np.exp(-frame_duration / (release_ms / 1000)) if release_ms > 0 else 0.0
     envelope_db = np.zeros(frame_count, dtype=np.float64)
@@ -61,15 +61,82 @@ def compress_audio(
     gain_db += makeup_gain_db
     frame_centers = (np.arange(frame_count) + 0.5) * frame_size
     sample_positions = np.arange(samples.shape[0])
-    sample_gain_db = np.interp(
+    return np.interp(
         sample_positions,
         frame_centers,
         gain_db,
         left=gain_db[0],
         right=gain_db[-1],
     )
+
+
+def compress_audio(
+    audio: AudioData,
+    threshold_dbfs: float = -18.0,
+    ratio: float = 4.0,
+    attack_ms: float = 10.0,
+    release_ms: float = 100.0,
+    makeup_gain_db: float = 0.0,
+) -> AudioData:
+    samples = audio.samples
+    sample_gain_db = _sample_gain_db(
+        samples,
+        audio.sample_rate,
+        threshold_dbfs,
+        ratio,
+        attack_ms,
+        release_ms,
+        makeup_gain_db,
+    )
+    if samples.shape[0] == 0:
+        return AudioData(samples=samples.copy(), sample_rate=audio.sample_rate)
     gained = samples * (10 ** (sample_gain_db / 20))[:, None]
     return AudioData(samples=gained, sample_rate=audio.sample_rate)
+
+
+class CompressionGainMeter:
+    def __init__(
+        self,
+        audio: AudioData,
+        threshold_dbfs: float,
+        ratio: float,
+        attack_ms: float,
+        release_ms: float,
+    ) -> None:
+        self.sample_rate = audio.sample_rate
+        self.sample_gain_db = _sample_gain_db(
+            audio.samples,
+            audio.sample_rate,
+            threshold_dbfs,
+            ratio,
+            attack_ms,
+            release_ms,
+        )
+
+    def at(self, position: float, window: float = 0.05) -> tuple[float, float]:
+        if self.sample_gain_db.size == 0:
+            return 0.0, 0.0
+        frame = int(max(0.0, position) * self.sample_rate)
+        if frame >= self.sample_gain_db.size:
+            return 0.0, 0.0
+        window_frames = max(1, int(window * self.sample_rate))
+        start = max(0, frame - window_frames // 2)
+        end = min(self.sample_gain_db.size, start + window_frames)
+        reduction = max(0.0, float(np.max(-self.sample_gain_db[start:end])))
+        return reduction, reduction
+
+
+def compression_gain_reduction_at(
+    audio: AudioData,
+    position: float,
+    threshold_dbfs: float,
+    ratio: float,
+    attack_ms: float,
+    release_ms: float,
+    window: float = 0.05,
+) -> tuple[float, float]:
+    meter = CompressionGainMeter(audio, threshold_dbfs, ratio, attack_ms, release_ms)
+    return meter.at(position, window)
 
 
 def match_compression(target: AudioData, reference: AudioData) -> AudioData:

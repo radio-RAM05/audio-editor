@@ -4,7 +4,7 @@ from collections.abc import Callable
 from tkinter import filedialog, messagebox, ttk
 
 from .audio import AudioData, levels_at, load_audio, save_audio
-from .compression import bus_compress
+from .compression import CompressionGainMeter, bus_compress
 from .editing import extract_range, insert_audio, remove_range
 from .playback import AudioPlayer
 from .processing import automatic_equalization, normalize, reduce_noise
@@ -40,6 +40,10 @@ class AudioEditorApp(tk.Tk):
         self.output_device: int | None = None
         self.input_device: int | None = None
         self.recording_session: RecordingSession | None = None
+        self._compression_source_audio: AudioData | None = None
+        self._compression_meter_audio: AudioData | None = None
+        self._compression_meter: CompressionGainMeter | None = None
+        self._compression_meter_settings: tuple[float, float, float, float] | None = None
         self._output_devices: dict[str, dict] = {}
         self._input_devices: dict[str, dict] = {}
         self.selected_index: int | None = None
@@ -462,9 +466,19 @@ class AudioEditorApp(tk.Tk):
 
         glu_vu_panel = tk.Frame(ssl_controls, background="#e8dcc0")
         glu_vu_panel.pack(side=tk.RIGHT, padx=(12, 0))
-        self.glu_playback_vu = VUMeter(glu_vu_panel, label="Lecture", analog=True)
+        self.glu_playback_vu = VUMeter(
+            glu_vu_panel,
+            label="Compression L",
+            analog=True,
+            gain_reduction=True,
+        )
         self.glu_playback_vu.pack(side=tk.LEFT, padx=(0, 12))
-        self.glu_recording_vu = VUMeter(glu_vu_panel, label="Enregistrement", analog=True)
+        self.glu_recording_vu = VUMeter(
+            glu_vu_panel,
+            label="Compression R",
+            analog=True,
+            gain_reduction=True,
+        )
         self.glu_recording_vu.pack(side=tk.LEFT)
 
         devices_tab = ttk.Frame(notebook, padding=10)
@@ -596,8 +610,10 @@ class AudioEditorApp(tk.Tk):
     def _reset_playback(self) -> None:
         self._cancel_playback_progress()
         self.player.stop()
+        self._compression_source_audio = None
         self.playback_vu.clear()
         self.glu_playback_vu.clear()
+        self.glu_recording_vu.clear()
         self.progress_bar.configure(value=0)
         self.time_var.set("00h00m00.00s")
         self._update_buttons()
@@ -1012,21 +1028,48 @@ class AudioEditorApp(tk.Tk):
     def _on_ssl_toggle(self) -> None:
         self._reset_playback()
         self._draw_ssl_led()
+        self._update_glu_compression_meter()
         state = "activé" if self.ssl_enabled_var.get() else "désactivé"
         self.status_var.set(f"Glu-Comp {state}.")
 
     def _on_ssl_change(self, _value: float) -> None:
+        self._update_glu_compression_meter()
         self.status_var.set("Réglages de Glu-Comp modifiés.")
 
-    def _playback_audio(self) -> AudioData | None:
+    def _raw_playback_audio(self) -> AudioData | None:
         if self.multitrack_var.get():
             if not any(not track.muted for track in self.tracks):
                 return None
-            audio = mix_tracks(self.tracks)
-        else:
-            track = self.selected_track
-            audio = track.audio if track is not None else None
+            return mix_tracks(self.tracks)
+        track = self.selected_track
+        return track.audio if track is not None else None
+
+    def _playback_audio(self) -> AudioData | None:
+        audio = self._raw_playback_audio()
         return self._apply_ssl_bus(audio) if audio is not None else None
+
+    def _update_glu_compression_meter(self) -> None:
+        if self._compression_source_audio is None:
+            self._compression_source_audio = self._raw_playback_audio()
+        audio = self._compression_source_audio
+        if audio is None or not self.ssl_enabled_var.get():
+            self.glu_playback_vu.clear()
+            self.glu_recording_vu.clear()
+            return
+        settings = (
+            self.ssl_threshold_knob.value,
+            self.ssl_ratio_knob.value,
+            self.ssl_attack_knob.value,
+            self.ssl_release_knob.value,
+        )
+        if self._compression_meter_audio is not audio or self._compression_meter_settings != settings:
+            self._compression_meter = CompressionGainMeter(audio, *settings)
+            self._compression_meter_audio = audio
+            self._compression_meter_settings = settings
+        position = self.player.position if self.player.audio is not None else 0.0
+        reduction = self._compression_meter.at(position)
+        self.glu_playback_vu.set_gain_reduction(*reduction)
+        self.glu_recording_vu.set_gain_reduction(*reduction)
 
     def play_audio(self) -> None:
         audio = self.player.audio
@@ -1038,8 +1081,10 @@ class AudioEditorApp(tk.Tk):
             messagebox.showinfo("Lecture impossible", "Aucune piste active.", parent=self)
             return
         self._cancel_playback_progress()
+        self._compression_source_audio = self._raw_playback_audio()
         self.playback_vu.clear()
         self.glu_playback_vu.clear()
+        self.glu_recording_vu.clear()
         try:
             self.player.play(audio, position)
         except Exception as error:
@@ -1056,6 +1101,7 @@ class AudioEditorApp(tk.Tk):
         self.player.pause()
         self.playback_vu.clear()
         self.glu_playback_vu.clear()
+        self.glu_recording_vu.clear()
         self._update_time_display()
         self._update_buttons()
         self.status_var.set("Lecture en pause.")
@@ -1075,6 +1121,7 @@ class AudioEditorApp(tk.Tk):
             self.after_cancel(self._recording_after_id)
             self._recording_after_id = None
         self.recording_vu.clear()
+        self.glu_playback_vu.clear()
         self.glu_recording_vu.clear()
 
     def _update_recording_meter(self) -> None:
@@ -1082,11 +1129,11 @@ class AudioEditorApp(tk.Tk):
         session = self.recording_session
         if session is None:
             self.recording_vu.clear()
-            self.glu_recording_vu.clear()
+            self._update_glu_compression_meter()
             return
         levels = session.levels
         self.recording_vu.set_levels(*levels)
-        self.glu_recording_vu.set_levels(*levels)
+        self._update_glu_compression_meter()
         self._recording_after_id = self.after(100, self._update_recording_meter)
 
     def _cancel_playback_progress(self) -> None:
@@ -1105,6 +1152,7 @@ class AudioEditorApp(tk.Tk):
         if not self.player.is_playing:
             self.playback_vu.clear()
             self.glu_playback_vu.clear()
+            self.glu_recording_vu.clear()
             self._update_time_display()
             self._update_buttons()
             if self.player.duration > 0 and self.player.position >= self.player.duration:
@@ -1112,7 +1160,7 @@ class AudioEditorApp(tk.Tk):
             return
         levels = levels_at(self.player.audio, self.player.position)
         self.playback_vu.set_levels(*levels)
-        self.glu_playback_vu.set_levels(*levels)
+        self._update_glu_compression_meter()
         self._update_time_display()
         self._playback_after_id = self.after(100, self._update_playback_progress)
 
