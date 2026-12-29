@@ -36,7 +36,7 @@ def list_audio_devices() -> list[dict]:
             {
                 "index": index,
                 "name": device["name"],
-                "host_api": host_apis[device["host_api"]]["name"],
+                "host_api": host_apis[device["hostapi"]]["name"],
                 "inputs": device["max_input_channels"],
                 "outputs": device["max_output_channels"],
                 "sample_rate": device["default_samplerate"],

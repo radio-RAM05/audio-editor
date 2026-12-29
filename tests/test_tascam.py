@@ -53,7 +53,7 @@ class FakeSD:
         return [
             {
                 "name": "Tascam US-2x2",
-                "host_api": 0,
+                "hostapi": 0,
                 "max_input_channels": 2,
                 "max_output_channels": 2,
                 "default_samplerate": 48000,
