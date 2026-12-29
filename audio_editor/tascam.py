@@ -111,10 +111,11 @@ class TascamPlayer:
 
 
 class RecordingSession:
-    def __init__(self, device=None, sample_rate: int = 44100, channels: int = 2) -> None:
+    def __init__(self, device=None, sample_rate: int = 44100, channels: int = 2, gain_db: float = 0.0) -> None:
         self.device = device
         self.sample_rate = sample_rate
         self.channels = channels
+        self.gain_db = float(gain_db)
         self._chunks = []
         self._stream = None
         self.status = None
@@ -131,7 +132,8 @@ class RecordingSession:
         def callback(indata, frames, time_info, status):
             if status:
                 self.status = status
-            self.levels = sample_levels(indata)
+            gained = indata * (10 ** (self.gain_db / 20))
+            self.levels = sample_levels(gained)
             self._chunks.append(indata.copy())
 
         self._stream = sd.InputStream(
@@ -151,5 +153,5 @@ class RecordingSession:
         self._stream = None
         if not self._chunks:
             return None
-        samples = np.concatenate(self._chunks, axis=0)
+        samples = np.concatenate(self._chunks, axis=0) * (10 ** (self.gain_db / 20))
         return AudioData(samples=samples, sample_rate=self.sample_rate)

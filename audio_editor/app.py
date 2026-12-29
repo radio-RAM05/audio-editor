@@ -33,7 +33,7 @@ class AudioEditorApp(tk.Tk):
         self._configure_style()
         self._build_menu()
         self.title("Audio Editor — Audacity 4.0")
-        self.geometry("1100x800")
+        self.geometry("1100x840")
         self.minsize(850, 520)
         self.tracks: list[Track] = []
         self.reference_track: Track | None = None
@@ -252,8 +252,25 @@ class AudioEditorApp(tk.Tk):
         vu_panel.pack(fill=tk.X, pady=(6, 0))
         self.playback_vu = VUMeter(vu_panel, label="Lecture")
         self.playback_vu.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
-        self.recording_vu = VUMeter(vu_panel, label="Enregistrement")
-        self.recording_vu.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        recording_controls = ttk.Frame(vu_panel)
+        recording_controls.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.recording_vu = VUMeter(recording_controls, label="Enregistrement")
+        self.recording_vu.pack(fill=tk.X)
+        self.recording_gain_var = tk.DoubleVar(value=0.0)
+        self.recording_gain_value_var = tk.StringVar(value="+0.0 dB")
+        gain_header = ttk.Frame(recording_controls)
+        gain_header.pack(fill=tk.X, pady=(4, 0))
+        ttk.Label(gain_header, text="Gain enregistrement").pack(side=tk.LEFT)
+        ttk.Label(gain_header, textvariable=self.recording_gain_value_var).pack(side=tk.RIGHT)
+        self.recording_gain_slider = ttk.Scale(
+            recording_controls,
+            from_=-30,
+            to=30,
+            orient=tk.HORIZONTAL,
+            variable=self.recording_gain_var,
+            command=self._on_recording_gain_change,
+        )
+        self.recording_gain_slider.pack(fill=tk.X)
 
         main = ttk.Frame(container)
         main.pack(fill=tk.BOTH, expand=True)
@@ -951,6 +968,12 @@ class AudioEditorApp(tk.Tk):
         device = self._input_devices.get(self.input_combo.get())
         self.input_device = device["index"] if device is not None else None
 
+    def _on_recording_gain_change(self, value: str) -> None:
+        gain_db = float(value)
+        self.recording_gain_value_var.set(f"{gain_db:+.1f} dB")
+        if self.recording_session is not None:
+            self.recording_session.gain_db = gain_db
+
     def start_recording(self) -> None:
         if self.recording_session is not None:
             return
@@ -964,6 +987,7 @@ class AudioEditorApp(tk.Tk):
                 device=device["index"],
                 sample_rate=44100,
                 channels=channels,
+                gain_db=self.recording_gain_var.get(),
             )
             session.start()
         except Exception as error:

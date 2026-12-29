@@ -112,6 +112,19 @@ def test_list_audio_devices(monkeypatch):
     assert devices[0]["outputs"] == 2
 
 
+def test_recording_session_applies_recording_gain(monkeypatch):
+    fake_sd = FakeSD()
+    monkeypatch.setattr(tascam, "_sd", lambda: fake_sd)
+    session = RecordingSession(device=2, sample_rate=1000, channels=2, gain_db=6)
+
+    session.start()
+    audio = session.stop()
+
+    expected = 10 ** (6 / 20)
+    assert np.allclose(session.levels, (expected, expected))
+    assert np.allclose(audio.samples, expected)
+
+
 def test_default_audio_devices(monkeypatch):
     fake_sd = FakeSD()
     monkeypatch.setattr(tascam, "_sd", lambda: fake_sd)

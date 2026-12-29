@@ -15,7 +15,7 @@ Application desktop Python pour retoucher, éditer, écouter et enregistrer des 
 - **VU-mètres numériques stéréo** dans le transport et **VU-mètres analogiques à aiguilles L/R uniquement dans Glu-Comp**, indiquant la **réduction de gain de la compression** en dB.
 - **Onglet Périphériques audio** pour sélectionner la sortie et l’entrée des cartes Tascam US-1x2, US-2x2, US-1x2HR et US-2x2HR.
 - **Périphériques audio système par défaut au démarrage sous Windows**, avec possibilité de basculer manuellement sur une carte Tascam.
-- **Enregistrement** depuis la carte Tascam sélectionnée, ajouté comme nouvelle piste audio.
+- **Enregistrement** depuis la carte Tascam sélectionnée, avec **slider horizontal de gain d’enregistrement** (−30 à +30 dB) sous le VU-mètre, ajouté comme nouvelle piste audio.
 - Bouton dédié **Charger la piste de référence…** pour le matching vocal.
 - **Matching vocal** avec réduction de bruit, correspondance de l’enveloppe spectrale, compression de la dynamique et normalisation du niveau.
 - Réduction de bruit par soustraction spectrale sur la piste sélectionnée.
@@ -47,7 +47,7 @@ Sous Windows, activez l’environnement avec `.venv\Scripts\activate`.
 
 1. Lancez `audio-editor` ou `python -m audio_editor`.
 2. Dans l’onglet **Périphériques**, cliquez sur **Actualiser les périphériques**, puis sélectionnez la carte Tascam en **Sortie** et en **Entrée**.
-3. Cliquez sur l’icône **Enregistrer** pour capturer la voix, puis sur **Stop** pour ajouter la prise comme nouvelle piste.
+3. Réglez le **Gain enregistrement** avec le slider sous le VU-mètre, cliquez sur l’icône **Enregistrer** pour capturer la voix, puis sur **Stop** pour ajouter la prise gainée comme nouvelle piste.
 4. Pour le matching vocal, cliquez sur **Charger la piste de référence…** et choisissez la voix de référence.
 5. Importez la seconde voix avec **Importer un fichier…**, puis sélectionnez cette piste.
 6. Cliquez sur **Matcher la deuxième voix au profil studio**.
