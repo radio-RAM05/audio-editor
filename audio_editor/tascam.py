@@ -2,7 +2,7 @@ import time
 
 import numpy as np
 
-from .audio import AudioData
+from .audio import AudioData, sample_levels
 
 
 def _sd():
@@ -118,6 +118,7 @@ class RecordingSession:
         self._chunks = []
         self._stream = None
         self.status = None
+        self.levels = (0.0, 0.0)
 
     @property
     def is_recording(self) -> bool:
@@ -125,10 +126,12 @@ class RecordingSession:
 
     def start(self) -> None:
         sd = _sd()
+        self.levels = (0.0, 0.0)
 
         def callback(indata, frames, time_info, status):
             if status:
                 self.status = status
+            self.levels = sample_levels(indata)
             self._chunks.append(indata.copy())
 
         self._stream = sd.InputStream(

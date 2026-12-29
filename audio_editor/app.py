@@ -3,7 +3,7 @@ import tkinter as tk
 from collections.abc import Callable
 from tkinter import filedialog, messagebox, ttk
 
-from .audio import AudioData, load_audio, save_audio
+from .audio import AudioData, levels_at, load_audio, save_audio
 from .compression import bus_compress
 from .editing import extract_range, insert_audio, remove_range
 from .playback import AudioPlayer
@@ -11,7 +11,7 @@ from .processing import automatic_equalization, normalize, reduce_noise
 from .tracks import Track, create_track, mix_tracks
 from .tascam import RecordingSession, TascamPlayer, default_audio_devices, list_audio_devices
 from .voice_matching import match_voice_to_reference
-from .widgets import Knob
+from .widgets import Knob, ToolTip, VUMeter, make_transport_icon
 
 
 def format_time(seconds: float) -> str:
@@ -47,6 +47,7 @@ class AudioEditorApp(tk.Tk):
         self.player = AudioPlayer()
         self._updating_tree = False
         self._playback_after_id: str | None = None
+        self._recording_after_id: str | None = None
         self.status_var = tk.StringVar(value="Importez un ou plusieurs fichiers audio pour commencer.")
         self.time_var = tk.StringVar(value="00h00m00.00s")
         self.duration_var = tk.StringVar(value="00h00m00.00s")
@@ -147,7 +148,7 @@ class AudioEditorApp(tk.Tk):
 
         tracks_menu = make_menu()
         tracks_menu.add_command(label="Ajouter une piste", command=self.import_file)
-        tracks_menu.add_command(label="Retirer la piste", command=self.remove_track)
+        tracks_menu.add_command(label="Supprimer la piste", command=self.remove_track)
         tracks_menu.add_command(label="Muet / Activer", command=self.toggle_mute)
         menu_bar.add_cascade(label="Pistes", menu=tracks_menu)
 
@@ -196,31 +197,53 @@ class AudioEditorApp(tk.Tk):
 
         transport = ttk.Frame(container)
         transport.pack(fill=tk.X, pady=(6, 0))
+        self._transport_icons = {
+            "play": make_transport_icon("play"),
+            "pause": make_transport_icon("pause"),
+            "stop": make_transport_icon("stop"),
+            "record": make_transport_icon("record"),
+        }
         self.play_button = ttk.Button(
             transport,
-            text="▶ Lecture",
+            image=self._transport_icons["play"],
             command=self.play_audio,
             state=tk.DISABLED,
         )
         self.play_button.pack(side=tk.LEFT)
+        ToolTip(self.play_button, "Lecture")
         self.pause_button = ttk.Button(
             transport,
-            text="⏸ Pause",
+            image=self._transport_icons["pause"],
             command=self.pause_audio,
             state=tk.DISABLED,
         )
         self.pause_button.pack(side=tk.LEFT, padx=(6, 0))
+        ToolTip(self.pause_button, "Pause")
         self.stop_button = ttk.Button(
             transport,
-            text="■ Stop",
+            image=self._transport_icons["stop"],
             command=self.stop_audio,
             state=tk.DISABLED,
         )
         self.stop_button.pack(side=tk.LEFT, padx=(6, 0))
-        ttk.Button(transport, text="● Enregistrer", command=self.start_recording).pack(side=tk.LEFT, padx=(6, 0))
+        ToolTip(self.stop_button, "Stop — lecture et enregistrement")
+        self.record_button = ttk.Button(
+            transport,
+            image=self._transport_icons["record"],
+            command=self.start_recording,
+        )
+        self.record_button.pack(side=tk.LEFT, padx=(6, 0))
+        ToolTip(self.record_button, "Enregistrer")
         ttk.Label(transport, textvariable=self.time_var, font=("TkDefaultFont", 14, "bold")).pack(side=tk.LEFT, padx=12)
         self.progress_bar = ttk.Progressbar(transport, maximum=1, mode="determinate")
         self.progress_bar.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=10)
+
+        vu_panel = ttk.Frame(container)
+        vu_panel.pack(fill=tk.X, pady=(6, 0))
+        self.playback_vu = VUMeter(vu_panel, label="Lecture")
+        self.playback_vu.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 6))
+        self.recording_vu = VUMeter(vu_panel, label="Enregistrement")
+        self.recording_vu.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
         main = ttk.Frame(container)
         main.pack(fill=tk.BOTH, expand=True)
@@ -255,7 +278,7 @@ class AudioEditorApp(tk.Tk):
         track_actions.pack(fill=tk.X, pady=(6, 0))
         self.remove_button = ttk.Button(
             track_actions,
-            text="Retirer",
+            text="Supprimer",
             command=self.remove_track,
             state=tk.DISABLED,
         )
@@ -446,8 +469,13 @@ class AudioEditorApp(tk.Tk):
         self.input_combo = ttk.Combobox(devices_tab, state="readonly")
         self.input_combo.grid(row=2, column=1, sticky=tk.EW)
         self.input_combo.bind("<<ComboboxSelected>>", self._on_input_select)
-        self.record_button = ttk.Button(devices_tab, text="Enregistrer", command=self.start_recording)
-        self.record_button.grid(row=3, column=0, sticky=tk.W, pady=(10, 0))
+        self.record_button_devices = ttk.Button(
+            devices_tab,
+            image=self._transport_icons["record"],
+            command=self.start_recording,
+        )
+        self.record_button_devices.grid(row=3, column=0, sticky=tk.W, pady=(10, 0))
+        ToolTip(self.record_button_devices, "Enregistrer")
         self.stop_record_button = ttk.Button(
             devices_tab,
             text="Arrêter l’enregistrement",
@@ -486,7 +514,14 @@ class AudioEditorApp(tk.Tk):
             can_play = self.selected_track is not None
         self.play_button.configure(state=tk.NORMAL if can_play else tk.DISABLED)
         self.pause_button.configure(state=tk.NORMAL if self.player.is_playing else tk.DISABLED)
-        self.stop_button.configure(state=tk.NORMAL if self.player.audio is not None else tk.DISABLED)
+        recording = self.recording_session is not None
+        self.stop_button.configure(
+            state=tk.NORMAL if recording or self.player.audio is not None else tk.DISABLED
+        )
+        record_state = tk.DISABLED if recording else tk.NORMAL
+        for button in (self.record_button, self.record_button_devices):
+            button.configure(state=record_state)
+        self.stop_record_button.configure(state=tk.NORMAL if recording else tk.DISABLED)
         selection_state = tk.NORMAL if self._selection_range() is not None else tk.DISABLED
         for button in (self.cut_button, self.copy_button, self.delete_button):
             button.configure(state=selection_state)
@@ -547,6 +582,7 @@ class AudioEditorApp(tk.Tk):
     def _reset_playback(self) -> None:
         self._cancel_playback_progress()
         self.player.stop()
+        self.playback_vu.clear()
         self.progress_bar.configure(value=0)
         self.time_var.set("00h00m00.00s")
         self._update_buttons()
@@ -590,7 +626,7 @@ class AudioEditorApp(tk.Tk):
         else:
             self.selected_index = min(index, len(self.tracks) - 1)
         self._refresh_track_tree()
-        self.status_var.set(f"Piste « {removed.name} » retirée.")
+        self.status_var.set(f"Piste « {removed.name} » supprimée.")
 
     def toggle_mute(self) -> None:
         track = self.selected_track
@@ -903,8 +939,9 @@ class AudioEditorApp(tk.Tk):
             messagebox.showerror("Erreur d’enregistrement", str(error), parent=self)
             return
         self.recording_session = session
-        self.record_button.configure(state=tk.DISABLED)
-        self.stop_record_button.configure(state=tk.NORMAL)
+        self.recording_vu.clear()
+        self._update_buttons()
+        self._update_recording_meter()
         self.status_var.set(f"Enregistrement via {device['name']}…")
 
     def stop_recording(self) -> None:
@@ -915,9 +952,9 @@ class AudioEditorApp(tk.Tk):
         except Exception as error:
             messagebox.showerror("Erreur d’enregistrement", str(error), parent=self)
             return
+        self._cancel_recording_meter()
         self.recording_session = None
-        self.record_button.configure(state=tk.NORMAL)
-        self.stop_record_button.configure(state=tk.DISABLED)
+        self._update_buttons()
         if audio is None:
             self.status_var.set("Enregistrement arrêté.")
             return
@@ -985,6 +1022,7 @@ class AudioEditorApp(tk.Tk):
             messagebox.showinfo("Lecture impossible", "Aucune piste active.", parent=self)
             return
         self._cancel_playback_progress()
+        self.playback_vu.clear()
         try:
             self.player.play(audio, position)
         except Exception as error:
@@ -999,13 +1037,35 @@ class AudioEditorApp(tk.Tk):
             return
         self._cancel_playback_progress()
         self.player.pause()
+        self.playback_vu.clear()
         self._update_time_display()
         self._update_buttons()
         self.status_var.set("Lecture en pause.")
 
     def stop_audio(self) -> None:
+        was_recording = self.recording_session is not None
+        if was_recording:
+            self.stop_recording()
         self._reset_playback()
-        self.status_var.set("Lecture arrêtée.")
+        if not was_recording:
+            self.status_var.set("Lecture arrêtée.")
+        elif self.recording_session is None:
+            self.status_var.set("Lecture et enregistrement arrêtés.")
+
+    def _cancel_recording_meter(self) -> None:
+        if self._recording_after_id is not None:
+            self.after_cancel(self._recording_after_id)
+            self._recording_after_id = None
+        self.recording_vu.clear()
+
+    def _update_recording_meter(self) -> None:
+        self._recording_after_id = None
+        session = self.recording_session
+        if session is None:
+            self.recording_vu.clear()
+            return
+        self.recording_vu.set_levels(*session.levels)
+        self._recording_after_id = self.after(100, self._update_recording_meter)
 
     def _cancel_playback_progress(self) -> None:
         if self._playback_after_id is not None:
@@ -1021,11 +1081,13 @@ class AudioEditorApp(tk.Tk):
     def _update_playback_progress(self) -> None:
         self._playback_after_id = None
         if not self.player.is_playing:
+            self.playback_vu.clear()
             self._update_time_display()
             self._update_buttons()
             if self.player.duration > 0 and self.player.position >= self.player.duration:
                 self.status_var.set("Lecture terminée.")
             return
+        self.playback_vu.set_levels(*levels_at(self.player.audio, self.player.position))
         self._update_time_display()
         self._playback_after_id = self.after(100, self._update_playback_progress)
 
@@ -1227,6 +1289,7 @@ class AudioEditorApp(tk.Tk):
 
     def destroy(self) -> None:
         self._cancel_playback_progress()
+        self._cancel_recording_meter()
         if self.recording_session is not None:
             self.recording_session.stop()
             self.recording_session = None

@@ -41,6 +41,36 @@ class AudioData:
         return self.samples.shape[1]
 
 
+def sample_levels(samples: np.ndarray) -> tuple[float, float]:
+    array = np.asarray(samples, dtype=np.float64)
+    if array.size == 0:
+        return 0.0, 0.0
+    if array.ndim == 1:
+        array = array.reshape(-1, 1)
+    if array.ndim != 2:
+        raise ValueError("Les échantillons audio doivent être un tableau 1D ou 2D.")
+    rms = np.sqrt(np.mean(np.square(array), axis=0))
+    left = float(rms[0])
+    right = float(rms[1] if rms.shape[0] > 1 else rms[0])
+    return left, right
+
+
+def levels_at(audio: AudioData | None, position: float, window: int = 2048) -> tuple[float, float]:
+    if audio is None:
+        return 0.0, 0.0
+    frame_count = audio.samples.shape[0]
+    if frame_count == 0:
+        return 0.0, 0.0
+    frame = int(max(0.0, position) * audio.sample_rate)
+    if frame >= frame_count:
+        return 0.0, 0.0
+    start = max(0, frame - window // 2)
+    end = min(frame_count, start + window)
+    if end <= start:
+        return 0.0, 0.0
+    return sample_levels(audio.samples[start:end])
+
+
 def load_audio(path: str | Path) -> AudioData:
     samples, sample_rate = sf.read(str(path), dtype="float64", always_2d=True)
     return AudioData(samples=samples, sample_rate=sample_rate)

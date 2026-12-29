@@ -2,6 +2,133 @@ import math
 import tkinter as tk
 
 
+class ToolTip:
+    def __init__(self, widget: tk.Widget, text: str) -> None:
+        self.widget = widget
+        self.text = text
+        self.window: tk.Toplevel | None = None
+        widget.bind("<Enter>", self.show, add="+")
+        widget.bind("<Leave>", self.hide, add="+")
+        widget.bind("<ButtonPress>", self.hide, add="+")
+
+    def show(self, _event: tk.Event | None = None) -> None:
+        if self.window is not None:
+            return
+        x = self.widget.winfo_rootx()
+        y = self.widget.winfo_rooty() + self.widget.winfo_height() + 4
+        self.window = tk.Toplevel(self.widget)
+        self.window.wm_overrideredirect(True)
+        self.window.wm_geometry(f"+{x}+{y}")
+        tk.Label(
+            self.window,
+            text=self.text,
+            background="#ffffe0",
+            foreground="#000000",
+            relief=tk.SOLID,
+            borderwidth=1,
+            padx=4,
+            pady=2,
+        ).pack()
+
+    def hide(self, _event: tk.Event | None = None) -> None:
+        if self.window is not None:
+            self.window.destroy()
+            self.window = None
+
+
+def make_transport_icon(kind: str) -> tk.PhotoImage:
+    image = tk.PhotoImage(width=20, height=20)
+    image.blank()
+    color = "#f44336" if kind == "record" else "#e6e6e6"
+
+    def pixel(x: int, y: int) -> None:
+        image.put(color, (x, y))
+
+    if kind == "play":
+        for y in range(3, 17):
+            half_width = int(min(y - 3, 16 - y) * 1.8)
+            for x in range(5, 6 + half_width):
+                pixel(x, y)
+    elif kind == "pause":
+        for start_x, end_x in ((5, 8), (12, 15)):
+            for x in range(start_x, end_x + 1):
+                for y in range(4, 16):
+                    pixel(x, y)
+    elif kind == "stop":
+        for x in range(4, 16):
+            for y in range(4, 16):
+                pixel(x, y)
+    elif kind == "record":
+        for y in range(3, 17):
+            for x in range(3, 17):
+                if (x - 10) ** 2 + (y - 10) ** 2 <= 49:
+                    pixel(x, y)
+    else:
+        raise ValueError(f"Icône de transport inconnue : {kind}")
+    return image
+
+
+class VUMeter(tk.Frame):
+    def __init__(self, parent, label: str) -> None:
+        super().__init__(parent, background="#2b2b2b")
+        self.width = 240
+        self.height = 48
+        self.levels = (0.0, 0.0)
+        tk.Label(
+            self,
+            text=label,
+            background="#2b2b2b",
+            foreground="#e6e6e6",
+            font=("TkDefaultFont", 9, "bold"),
+        ).pack(anchor=tk.W)
+        self.canvas = tk.Canvas(
+            self,
+            width=self.width,
+            height=self.height,
+            background="#1e1e1e",
+            highlightthickness=0,
+        )
+        self.canvas.pack(fill=tk.X)
+        self._draw()
+
+    def clear(self) -> None:
+        self.set_levels(0.0, 0.0)
+
+    def set_levels(self, left: float, right: float) -> None:
+        self.levels = (max(0.0, float(left)), max(0.0, float(right)))
+        self._draw()
+
+    @staticmethod
+    def _db(level: float) -> float:
+        if level <= 0.000001:
+            return -60.0
+        return max(-60.0, min(0.0, 20 * math.log10(level)))
+
+    def _draw(self) -> None:
+        canvas = self.canvas
+        canvas.delete("all")
+        bar_start = 24
+        bar_end = self.width - 38
+        for row, (name, level) in enumerate(zip(("L", "R"), self.levels)):
+            y = 7 + row * 20
+            db = self._db(level)
+            ratio = (db + 60) / 60
+            canvas.create_text(4, y + 5, text=name, anchor=tk.W, fill="#e6e6e6")
+            canvas.create_rectangle(bar_start, y, bar_end, y + 10, fill="#3a3a3a", outline="")
+            if ratio > 0:
+                color = "#4caf50" if db < -12 else "#ffc107" if db < -3 else "#f44336"
+                canvas.create_rectangle(
+                    bar_start,
+                    y,
+                    bar_start + (bar_end - bar_start) * ratio,
+                    y + 10,
+                    fill=color,
+                    outline="",
+                )
+            value = "-inf" if level <= 0.000001 else f"{db:.0f}"
+            canvas.create_text(self.width - 3, y + 5, text=value, anchor=tk.E, fill="#e6e6e6")
+
+
 class Knob(tk.Frame):
     def __init__(
         self,

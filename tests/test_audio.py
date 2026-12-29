@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from audio_editor.audio import AudioData, load_audio, save_audio
+from audio_editor.audio import AudioData, levels_at, load_audio, sample_levels, save_audio
 
 
 def make_audio() -> AudioData:
@@ -30,6 +30,26 @@ def test_export_and_reload(tmp_path, extension):
     if extension in {".wav", ".flac"}:
         assert loaded.samples.shape == audio.samples.shape
         assert np.allclose(loaded.samples, audio.samples, atol=1e-3)
+
+
+def test_sample_levels_are_stereo_rms():
+    left, right = sample_levels(np.array([[0.5, 0.25], [-0.5, -0.25]]))
+
+    assert left == pytest.approx(0.5)
+    assert right == pytest.approx(0.25)
+
+
+def test_sample_levels_duplicate_mono_and_handle_empty_audio():
+    assert sample_levels(np.array([0.5, -0.5])) == pytest.approx((np.sqrt(0.25), np.sqrt(0.25)))
+    assert sample_levels(np.array([])) == (0.0, 0.0)
+
+
+def test_levels_at_reads_the_playback_position():
+    audio = AudioData(samples=np.full((100, 2), 0.5), sample_rate=100)
+
+    assert levels_at(audio, 0.5) == pytest.approx((0.5, 0.5))
+    assert levels_at(audio, 10) == (0.0, 0.0)
+    assert levels_at(None, 0) == (0.0, 0.0)
 
 
 def test_export_rejects_unknown_format(tmp_path):

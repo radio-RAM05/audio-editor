@@ -93,6 +93,7 @@ def test_recording_session_returns_audio(monkeypatch):
 
     session.start()
     assert session.is_recording
+    assert session.levels == (1.0, 1.0)
     audio = session.stop()
 
     assert audio.samples.shape == (10, 2)
