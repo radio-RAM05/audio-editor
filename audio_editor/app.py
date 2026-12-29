@@ -165,6 +165,15 @@ class AudioEditorApp(tk.Tk):
         menu_bar.add_cascade(label="Aide", menu=help_menu)
         self.config(menu=menu_bar)
 
+    def _make_transport_button(self, parent, icon, label: str, command, state=tk.NORMAL, tooltip: str | None = None):
+        frame = ttk.Frame(parent)
+        button = ttk.Button(frame, image=icon, command=command, state=state)
+        button.pack()
+        ttk.Label(frame, text=label, anchor=tk.CENTER).pack(pady=(2, 0))
+        frame.pack(side=tk.LEFT, padx=(0, 6))
+        ToolTip(button, tooltip or label)
+        return button
+
     def _build_widgets(self) -> None:
         container = ttk.Frame(self, padding=10)
         container.pack(fill=tk.BOTH, expand=True)
@@ -203,37 +212,34 @@ class AudioEditorApp(tk.Tk):
             "stop": make_transport_icon("stop"),
             "record": make_transport_icon("record"),
         }
-        self.play_button = ttk.Button(
+        self.play_button = self._make_transport_button(
             transport,
-            image=self._transport_icons["play"],
-            command=self.play_audio,
+            self._transport_icons["play"],
+            "Lecture",
+            self.play_audio,
             state=tk.DISABLED,
         )
-        self.play_button.pack(side=tk.LEFT)
-        ToolTip(self.play_button, "Lecture")
-        self.pause_button = ttk.Button(
+        self.pause_button = self._make_transport_button(
             transport,
-            image=self._transport_icons["pause"],
-            command=self.pause_audio,
+            self._transport_icons["pause"],
+            "Pause",
+            self.pause_audio,
             state=tk.DISABLED,
         )
-        self.pause_button.pack(side=tk.LEFT, padx=(6, 0))
-        ToolTip(self.pause_button, "Pause")
-        self.stop_button = ttk.Button(
+        self.stop_button = self._make_transport_button(
             transport,
-            image=self._transport_icons["stop"],
-            command=self.stop_audio,
+            self._transport_icons["stop"],
+            "Stop",
+            self.stop_audio,
             state=tk.DISABLED,
+            tooltip="Stop — lecture et enregistrement",
         )
-        self.stop_button.pack(side=tk.LEFT, padx=(6, 0))
-        ToolTip(self.stop_button, "Stop — lecture et enregistrement")
-        self.record_button = ttk.Button(
+        self.record_button = self._make_transport_button(
             transport,
-            image=self._transport_icons["record"],
-            command=self.start_recording,
+            self._transport_icons["record"],
+            "Enregistrer",
+            self.start_recording,
         )
-        self.record_button.pack(side=tk.LEFT, padx=(6, 0))
-        ToolTip(self.record_button, "Enregistrer")
         ttk.Label(transport, textvariable=self.time_var, font=("TkDefaultFont", 14, "bold")).pack(side=tk.LEFT, padx=12)
         self.progress_bar = ttk.Progressbar(transport, maximum=1, mode="determinate")
         self.progress_bar.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=10)
@@ -366,10 +372,10 @@ class AudioEditorApp(tk.Tk):
         self.reset_button.pack(side=tk.LEFT, padx=(8, 0))
 
         ssl_tab = tk.Frame(notebook, background="#e8dcc0", padx=16, pady=12)
-        notebook.add(ssl_tab, text="Bus SSL")
+        notebook.add(ssl_tab, text="Glu-Comp")
         tk.Label(
             ssl_tab,
-            text="SSL BUS COMPRESSOR",
+            text="Glu-Comp",
             background="#e8dcc0",
             foreground="#4a2f1a",
             font=("Georgia", 14, "bold"),
@@ -395,7 +401,7 @@ class AudioEditorApp(tk.Tk):
         self._draw_ssl_led()
         tk.Checkbutton(
             ssl_controls,
-            text="Activer le bus compressor",
+            text="Activer Glu-Comp",
             variable=self.ssl_enabled_var,
             command=self._on_ssl_toggle,
             background="#e8dcc0",
@@ -476,6 +482,7 @@ class AudioEditorApp(tk.Tk):
         )
         self.record_button_devices.grid(row=3, column=0, sticky=tk.W, pady=(10, 0))
         ToolTip(self.record_button_devices, "Enregistrer")
+        ttk.Label(devices_tab, text="Enregistrer").grid(row=4, column=0, sticky=tk.W)
         self.stop_record_button = ttk.Button(
             devices_tab,
             text="Arrêter l’enregistrement",
@@ -997,10 +1004,10 @@ class AudioEditorApp(tk.Tk):
         self._reset_playback()
         self._draw_ssl_led()
         state = "activé" if self.ssl_enabled_var.get() else "désactivé"
-        self.status_var.set(f"Bus compressor SSL {state}.")
+        self.status_var.set(f"Glu-Comp {state}.")
 
     def _on_ssl_change(self, _value: float) -> None:
-        self.status_var.set("Réglages du bus SSL modifiés.")
+        self.status_var.set("Réglages de Glu-Comp modifiés.")
 
     def _playback_audio(self) -> AudioData | None:
         if self.multitrack_var.get():

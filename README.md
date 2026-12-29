@@ -12,7 +12,7 @@ Application desktop Python pour retoucher, éditer, écouter et enregistrer des 
 - Import de plusieurs fichiers audio, sélection de piste, mise en sourdine et suppression de pistes.
 - Pistes mono, stéréo ou multicanal.
 - Lecture audio avec boutons **icônes Lecture / Pause / Stop / Enregistrer** et infobulles ; le bouton **Stop** arrête aussi bien la lecture que l’enregistrement.
-- **VU-mètres stéréo** pour la lecture et l’enregistrement, avec niveaux RMS en dB.
+- **VU-mètres analogiques à aiguilles L/R** pour la lecture et l’enregistrement, avec niveaux RMS en dB.
 - **Onglet Périphériques audio** pour sélectionner la sortie et l’entrée des cartes Tascam US-1x2, US-2x2, US-1x2HR et US-2x2HR.
 - **Périphériques audio système par défaut au démarrage sous Windows**, avec possibilité de basculer manuellement sur une carte Tascam.
 - **Enregistrement** depuis la carte Tascam sélectionnée, ajouté comme nouvelle piste audio.
@@ -22,7 +22,7 @@ Application desktop Python pour retoucher, éditer, écouter et enregistrer des 
 - Égalisation automatique qui corrige la pente spectrale vers un équilibre de type bruit rose.
 - Normalisation de crête à -1 dBFS par défaut.
 - Réinitialisation de la piste sélectionnée.
-- **Bus compressor SSL** avec potentiomètres rotatifs pour le seuil, le ratio, l’attaque et le release, applicable à la lecture et à l’export, dans un panneau vintage crème avec boutons laiton, pointeurs rouge foncé et LED d’activation.
+- **Glu-Comp** (compresseur de bus inspiré de SSL) avec potentiomètres rotatifs pour le seuil, le ratio, l’attaque et le release, applicable à la lecture et à l’export, dans un panneau vintage crème avec boutons laiton, pointeurs rouge foncé et LED d’activation.
 - Mixage des pistes actives avec resampling automatique si leurs fréquences d’échantillonnage diffèrent.
 - Export WAV PCM 24 bits, FLAC PCM 24 bits, OGG Vorbis et **MP3 256 kbit/s stéréo**.
 
@@ -51,10 +51,10 @@ Sous Windows, activez l’environnement avec `.venv\Scripts\activate`.
 4. Pour le matching vocal, cliquez sur **Charger la piste de référence…** et choisissez la voix de référence.
 5. Importez la seconde voix avec **Importer un fichier…**, puis sélectionnez cette piste.
 6. Cliquez sur **Matcher la deuxième voix au profil studio**.
-7. Dans l’onglet **Bus SSL**, activez le compresseur et réglez les potentiomètres rotatifs **Seuil**, **Ratio**, **Attack** et **Release**.
+7. Dans l’onglet **Glu-Comp**, activez le compresseur et réglez les potentiomètres rotatifs **Seuil**, **Ratio**, **Attack** et **Release**.
 8. Par défaut, seule la piste sélectionnée est affichée. Cochez **Vue multipiste** pour afficher toutes les pistes.
 9. Glissez la souris sur la forme d’onde pour sélectionner une plage audio, puis utilisez **Couper**, **Copier**, **Coller** ou **Supprimer**.
-10. Utilisez les icônes **Lecture**, **Pause** et **Stop** pour écouter la piste sélectionnée ou le mix multipiste ; les VU-mètres affichent les niveaux de lecture et d’enregistrement.
+10. Utilisez les icônes avec leurs labels **Lecture**, **Pause** et **Stop** pour écouter la piste sélectionnée ou le mix multipiste ; les VU-mètres à aiguilles affichent les niveaux de lecture et d’enregistrement.
 11. Appliquez **Réduire le bruit**, **Égalisation auto**, **Normaliser** ou **Réinitialiser la piste**.
 12. Utilisez **Muet / Activer** ou **Supprimer** pour gérer les pistes, puis **Exporter la piste…** ou **Exporter le mix…** selon le mode actif. Les exports MP3 sont en 256 kbit/s stéréo.
 

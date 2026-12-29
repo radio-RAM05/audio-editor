@@ -72,7 +72,10 @@ class VUMeter(tk.Frame):
     def __init__(self, parent, label: str) -> None:
         super().__init__(parent, background="#2b2b2b")
         self.width = 240
-        self.height = 48
+        self.height = 105
+        self.pivot_x = 120
+        self.pivot_y = 95
+        self.radius = 75
         self.levels = (0.0, 0.0)
         tk.Label(
             self,
@@ -102,31 +105,50 @@ class VUMeter(tk.Frame):
     def _db(level: float) -> float:
         if level <= 0.000001:
             return -60.0
-        return max(-60.0, min(0.0, 20 * math.log10(level)))
+        return max(-60.0, min(3.0, 20 * math.log10(level)))
+
+    @staticmethod
+    def _angle(db: float) -> float:
+        ratio = (max(-60.0, min(3.0, db)) + 60) / 63
+        return 210 + 120 * ratio
 
     def _draw(self) -> None:
         canvas = self.canvas
         canvas.delete("all")
-        bar_start = 24
-        bar_end = self.width - 38
-        for row, (name, level) in enumerate(zip(("L", "R"), self.levels)):
-            y = 7 + row * 20
-            db = self._db(level)
-            ratio = (db + 60) / 60
-            canvas.create_text(4, y + 5, text=name, anchor=tk.W, fill="#e6e6e6")
-            canvas.create_rectangle(bar_start, y, bar_end, y + 10, fill="#3a3a3a", outline="")
-            if ratio > 0:
-                color = "#4caf50" if db < -12 else "#ffc107" if db < -3 else "#f44336"
-                canvas.create_rectangle(
-                    bar_start,
-                    y,
-                    bar_start + (bar_end - bar_start) * ratio,
-                    y + 10,
-                    fill=color,
-                    outline="",
-                )
-            value = "-inf" if level <= 0.000001 else f"{db:.0f}"
-            canvas.create_text(self.width - 3, y + 5, text=value, anchor=tk.E, fill="#e6e6e6")
+        cx = self.pivot_x
+        cy = self.pivot_y
+        radius = self.radius
+        bounds = (cx - radius, cy - radius, cx + radius, cy + radius)
+        canvas.create_arc(bounds, start=210, extent=120, style=tk.ARC, outline="#e6e6e6", width=2)
+        red_start = self._angle(-3)
+        canvas.create_arc(
+            bounds,
+            start=red_start,
+            extent=330 - red_start,
+            style=tk.ARC,
+            outline="#f44336",
+            width=3,
+        )
+        for db in (-60, -20, -10, -6, -3, 0, 3):
+            angle = math.radians(self._angle(db))
+            x1 = cx + 65 * math.cos(angle)
+            y1 = cy + 65 * math.sin(angle)
+            x2 = cx + 73 * math.cos(angle)
+            y2 = cy + 73 * math.sin(angle)
+            label_x = cx + 85 * math.cos(angle)
+            label_y = cy + 85 * math.sin(angle)
+            canvas.create_line(x1, y1, x2, y2, fill="#e6e6e6", width=1)
+            canvas.create_text(label_x, label_y, text=str(db), fill="#e6e6e6", font=("TkDefaultFont", 8))
+        for name, level, color, label_x in (
+            ("L", self.levels[0], "#65b5ff", 12),
+            ("R", self.levels[1], "#f44336", 228),
+        ):
+            angle = math.radians(self._angle(self._db(level)))
+            x = cx + 62 * math.cos(angle)
+            y = cy + 62 * math.sin(angle)
+            canvas.create_line(cx, cy, x, y, fill=color, width=2)
+            canvas.create_text(label_x, 91, text=name, fill=color, font=("TkDefaultFont", 9, "bold"))
+        canvas.create_oval(cx - 4, cy - 4, cx + 4, cy + 4, fill="#e6e6e6", outline="")
 
 
 class Knob(tk.Frame):
